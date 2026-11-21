@@ -49,20 +49,24 @@ type RuntimeError
 # ---------------------------------------------------------------------
 # Environment operations (same shape as the type environment)
 
+# emptyEnv :: Env
 let emptyEnv =
   Env [[]];
 
+# pushEnv :: Env -> Env
 let pushEnv env =
   match env {
     Env scopes => Env ([] :: scopes);
   };
 
+# bindEnv :: Env -> String -> Int -> Env
 let bindEnv env name loc =
   match env {
     Env [] => Env [[Pair name loc]];
     Env (scope :: outer) => Env ((Pair name loc :: scope) :: outer);
   };
 
+# scopeLocation :: String -> [Pair String Int] -> Option Int
 letrec scopeLocation name scope =
   match scope {
     [] => None;
@@ -99,6 +103,7 @@ let declaredInScope env name =
 # ---------------------------------------------------------------------
 # Store operations
 
+# emptyStore :: Store
 let emptyStore =
   Store 0 [];
 
@@ -145,6 +150,7 @@ let storeSize store =
 # ---------------------------------------------------------------------
 # Display
 
+# showValue :: Value -> String
 letrec showValue v =
   match v {
     VNum n => floatToText n;
@@ -164,6 +170,7 @@ letrec showValue v =
     VClosure _ _ _ => "<function>";
   };
 
+# showRuntimeError :: RuntimeError -> String
 let showRuntimeError e =
   match e {
     DivisionByZero => "division by zero";
@@ -174,6 +181,7 @@ let showRuntimeError e =
 # Primitive operations δ1 and δ2 (they return a value, never a store)
 # =====================================================================
 
+# invalidOp :: String -> Result a RuntimeError
 let invalidOp what =
   Err (InvalidRuntimeOperation what);
 
@@ -203,6 +211,7 @@ let primitiveEquals a b =
 
 # TWIST: ordering compares two numbers, or two strings with str_compare
 #   (-1, 0 or 1, by character code, so "B" < "a").
+# ordering :: String -> Value -> Value -> (Float -> Float -> Bool) -> (Int -> Bool) -> Result Value RuntimeError
 let ordering what a b numTest cmpTest =
   match a {
     VStr x => (match b { VStr y => Ok (VBool (cmpTest (str_compare x y))); _ => invalidOp what; });
@@ -281,6 +290,7 @@ letrec recordField name fields =
     Pair n v :: rest => if n == name then Some v else recordField name rest;
   };
 
+# evalExpr :: Expr -> Env -> Store -> Result (Pair Value Store) RuntimeError
 letrec evalExpr e env store =
   # E-ListEmpty / E-ListCons: evaluate expressions left to right
   letrec evalList es st =
@@ -462,6 +472,7 @@ let expectBool v =
     _ => None;
   };
 
+# execStmt :: Stmt -> Env -> Store -> Result (Pair Env Store) RuntimeError
 letrec execStmt s env store =
   # S-SeqEmpty / S-SeqCons
   letrec seq stmts curEnv st =

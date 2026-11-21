@@ -90,6 +90,7 @@ let errorAt inp msg =
     Input _ _ off line col => ParseError off line col msg;
   };
 
+# noError :: ParseError
 # noError: placeholder "furthest error" that loses to every real error.
 let noError =
   ParseError (0 - 1) 0 0 "";
@@ -359,15 +360,19 @@ let textP s =
     });
 
 # Character classes (str_ord gives the code point).
+# isDigitChar :: String -> Bool
 let isDigitChar c =
   let o = str_ord c in (o >= 48) && (o <= 57);
 
+# isLetterChar :: String -> Bool
 let isLetterChar c =
   let o = str_ord c in ((o >= 65) && (o <= 90)) || ((o >= 97) && (o <= 122));
 
+# isIdentStart :: String -> Bool
 let isIdentStart c =
   isLetterChar c || (c == "_");
 
+# isIdentChar :: String -> Bool
 let isIdentChar c =
   isIdentStart c || isDigitChar c;
 
@@ -433,11 +438,13 @@ let operatorP text =
           (satisfyP "operator character" (fn c => listContainsString c forbidden))
           (str_join ["'", text, "' is not a complete operator here"])));
 
+# reservedWords :: [String]
 # reservedWords: cannot be identifiers, parameter names, or field names.
 #   (A twist that adds a keyword, like `for` or `const`, adds it here.)
 let reservedWords =
   ["let", "if", "else", "while", "true", "false", "null", "number", "boolean", "string"];
 
+# isReserved :: String -> Bool
 let isReserved w =
   listContainsString w reservedWords;
 
@@ -582,6 +589,7 @@ let stringP =
 # =====================================================================
 
 # PrimitiveType ::= "number" | "boolean" | "string" | "null"
+# primitiveTypeP :: Parser TypeExpr
 let primitiveTypeP =
   choiceP [
     mapP (fn _ => TyNumber) (keywordP "number"),
@@ -591,6 +599,7 @@ let primitiveTypeP =
   ];
 
 # TypeParameter ::= Identifier ":" Type
+# typeParamP :: Parser TypeExpr -> Parser (Pair String TypeExpr)
 let typeParamP ty =
   do (bindP) {
     let! name = identifierP;
@@ -600,6 +609,7 @@ let typeParamP ty =
   };
 
 # FunctionType ::= "(" TypeParameters? ")" "=>" Type
+# functionTypeP :: Parser TypeExpr -> Parser TypeExpr
 let functionTypeP ty =
   do (bindP) {
     symbolP "(";
@@ -611,6 +621,7 @@ let functionTypeP ty =
   };
 
 # TypeField ::= Identifier ":" Type
+# typeFieldP :: Parser TypeExpr -> Parser (Pair String TypeExpr)
 let typeFieldP ty =
   do (bindP) {
     let! name = identifierP;
@@ -620,6 +631,7 @@ let typeFieldP ty =
   };
 
 # RecordType ::= "{" (TypeField (";" TypeField)* ";"?)? "}"
+# recordTypeP :: Parser TypeExpr -> Parser TypeExpr
 let recordTypeP ty =
   do (bindP) {
     symbolP "{";
@@ -635,6 +647,7 @@ let recordTypeP ty =
     pureP (TyRecord fields)
   };
 
+# typeAt :: Input -> Reply TypeExpr
 # typeAt / typeP: the full Type parser.
 #   Types contain types, e.g. (f: (x: number) => number) => string. So the
 #   sub-parsers get `Parser typeAt` as their `ty` argument: "parse a type here".
@@ -650,6 +663,7 @@ letrec typeAt inp =
     ])
     inp;
 
+# typeP :: Parser TypeExpr
 let typeP =
   Parser typeAt;
 
@@ -660,6 +674,7 @@ let typeP =
 # =====================================================================
 
 # Parameter ::= Identifier ":" Type
+# paramP :: Parser (Pair String TypeExpr)
 let paramP =
   do (bindP) {
     let! name = identifierP;
@@ -671,6 +686,7 @@ let paramP =
 # ArrowFunction ::= "(" Parameters? ")" ":" Type "=>" Expr
 #   A body that is a record literal must be parenthesized.
 #   exprP  on "(x: number): number => x + 1"  =>  ok (fn [x: number] number (+ x 1))
+# arrowP :: Parser Expr -> Parser Expr
 let arrowP expr =
   do (bindP) {
     symbolP "(";
@@ -686,6 +702,7 @@ let arrowP expr =
 
 # "(" Expr ")"
 #   exprP  on "(x) * 2"  =>  ok (* x 2)      (the arrow attempt fails at ")", then this runs)
+# parenP :: Parser Expr -> Parser Expr
 let parenP expr =
   do (bindP) {
     symbolP "(";
@@ -695,6 +712,7 @@ let parenP expr =
   };
 
 # RecordField ::= Identifier ":" Expr
+# recordFieldP :: Parser Expr -> Parser (Pair String Expr)
 let recordFieldP expr =
   do (bindP) {
     let! name = identifierP;
@@ -705,6 +723,7 @@ let recordFieldP expr =
 
 # Record ::= "{" (RecordField ("," RecordField)*)? "}"
 #   exprP  on "{ a: 1, b: true }"  =>  ok {a: 1, b: true}
+# recordP :: Parser Expr -> Parser Expr
 let recordP expr =
   do (bindP) {
     symbolP "{";
@@ -716,6 +735,7 @@ let recordP expr =
 # Primary ::= ArrowFunction | Number | String | "true" | "false" | "null"
 #           | Identifier | "(" Expr ")" | Record
 #   ArrowFunction is tried before "(" Expr ")"; orP backtracks if it fails.
+# primaryP :: Parser Expr -> Parser Expr
 let primaryP expr =
   choiceP [
     arrowP expr,
@@ -736,6 +756,7 @@ type Suffix
   | SufField String;
 
 # CallSuffix ::= "(" Arguments? ")"
+# callSuffixP :: Parser Expr -> Parser Suffix
 let callSuffixP expr =
   do (bindP) {
     symbolP "(";
@@ -745,6 +766,7 @@ let callSuffixP expr =
   };
 
 # FieldSuffix ::= "." Identifier
+# fieldSuffixP :: Parser Suffix
 let fieldSuffixP =
   do (bindP) {
     symbolP ".";
@@ -760,6 +782,7 @@ let applySuffix e suffix =
   };
 
 # Postfix ::= Primary (CallSuffix | FieldSuffix)*
+# postfixP :: Parser Expr -> Parser Expr
 let postfixP expr =
   do (bindP) {
     let! base = primaryP expr;
@@ -768,6 +791,7 @@ let postfixP expr =
   };
 
 # Unary ::= ("!" | "-") Unary | Postfix
+# unaryP :: Parser Expr -> Parser Expr
 letrec unaryP expr =
   orP
     (do (bindP) {
@@ -782,33 +806,40 @@ let binOpP text op =
   mapP (fn _ => fn l => fn r => EBinary op l r) (operatorP text);
 
 # Multiplication ::= Unary (("*" | "/") Unary)*
+# multiplicationP :: Parser Expr -> Parser Expr
 let multiplicationP expr =
   chainl1 (unaryP expr) (orP (binOpP "*" OpMul) (binOpP "/" OpDiv));
 
 # Addition ::= Multiplication (("+" | "-") Multiplication)*
+# additionP :: Parser Expr -> Parser Expr
 let additionP expr =
   chainl1 (multiplicationP expr) (orP (binOpP "+" OpAdd) (binOpP "-" OpSub));
 
 # Comparison ::= Addition (("<" | "<=" | ">" | ">=") Addition)*
+# comparisonP :: Parser Expr -> Parser Expr
 let comparisonP expr =
   chainl1 (additionP expr)
     (choiceP [binOpP "<=" OpLe, binOpP ">=" OpGe, binOpP "<" OpLt, binOpP ">" OpGt]);
 
 # Equality ::= Comparison (("===" | "!==") Comparison)*
+# equalityP :: Parser Expr -> Parser Expr
 let equalityP expr =
   chainl1 (comparisonP expr) (orP (binOpP "===" OpEq) (binOpP "!==" OpNeq));
 
 # LogicalAnd ::= Equality ("&&" Equality)*
+# logicalAndP :: Parser Expr -> Parser Expr
 let logicalAndP expr =
   chainl1 (equalityP expr) (binOpP "&&" OpAnd);
 
 # LogicalOr ::= LogicalAnd ("||" LogicalAnd)*
+# logicalOrP :: Parser Expr -> Parser Expr
 let logicalOrP expr =
   chainl1 (logicalAndP expr) (binOpP "||" OpOr);
 
 # Assignment ::= Identifier "=" Assignment | LogicalOr
 #   Right-associative because the right side is a full Expr (= Assignment).
 #   orP backtracks, so "x" is not committed unless "=" also matches.
+# assignmentP :: Parser Expr -> Parser Expr
 let assignmentP expr =
   orP
     (do (bindP) {
@@ -819,6 +850,7 @@ let assignmentP expr =
      })
     (logicalOrP expr);
 
+# exprAt :: Input -> Reply Expr
 # exprAt / exprP: the knot for the recursive Expr grammar.  Expr ::= Assignment
 #   Expressions contain expressions (in parentheses, call arguments, arrow
 #   bodies), so every level gets `expr` = "parse a whole expression here".
@@ -828,6 +860,7 @@ let assignmentP expr =
 letrec exprAt inp =
   runP (assignmentP (Parser exprAt)) inp;
 
+# exprP :: Parser Expr
 let exprP =
   Parser exprAt;
 
@@ -853,6 +886,7 @@ letrec stmtsLoop stmt close closeDesc inp acc =
 
 # Block ::= "{" Statement* "}"
 #   stmtP  on "{ let a = 1; }"  =>  ok {(let a 1)}
+# blockP :: Parser Stmt -> Parser Stmt
 let blockP stmt =
   do (bindP) {
     symbolP "{";
@@ -861,6 +895,7 @@ let blockP stmt =
   };
 
 # LetStmt ::= "let" Identifier TypeAnn? "=" Expr ";"
+# letStmtP :: Parser Stmt
 let letStmtP =
   do (bindP) {
     keywordP "let";
@@ -875,6 +910,7 @@ let letStmtP =
 # IfStmt ::= "if" "(" Expr ")" Block ("else" (Block | IfStmt))?
 #   TWIST: `else if (...) {...}` is sugar for `else { if (...) {...} }`,
 #   so the AST, checker and evaluator do not change at all.
+# ifStmtP :: Parser Stmt -> Parser Stmt
 letrec ifStmtP stmt =
   do (bindP) {
     keywordP "if";
@@ -897,6 +933,7 @@ letrec ifStmtP stmt =
   };
 
 # WhileStmt ::= "while" "(" Expr ")" Block
+# whileStmtP :: Parser Stmt -> Parser Stmt
 let whileStmtP stmt =
   do (bindP) {
     keywordP "while";
@@ -909,6 +946,7 @@ let whileStmtP stmt =
 
 # ExprStmt ::= Expr ";"    A leading "{" at statement position is a block.
 #   stmtP  on "f(1);"  =>  ok (expr (call f [1]))
+# exprStmtP :: Parser Stmt
 let exprStmtP =
   do (bindP) {
     notFollowedByP (textP "{") "expected a statement";
@@ -918,6 +956,7 @@ let exprStmtP =
   };
 
 # Statement ::= LetStmt | IfStmt | WhileStmt | Block | ExprStmt
+# statementP :: Parser Stmt -> Parser Stmt
 let statementP stmt =
   choiceP [
     letStmtP,
@@ -927,6 +966,7 @@ let statementP stmt =
     exprStmtP
   ];
 
+# stmtAt :: Input -> Reply Stmt
 # stmtAt / stmtP: the full Statement parser (statements contain blocks of statements).
 #   stmtP  on "let x: number = 5;"            =>  ok (let x: number 5)
 #   stmtP  on "if (c) { x = 1; }"             =>  ok (if c {(expr (= x 1))} {})
@@ -934,10 +974,12 @@ let statementP stmt =
 letrec stmtAt inp =
   runP (statementP (Parser stmtAt)) inp;
 
+# stmtP :: Parser Stmt
 let stmtP =
   Parser stmtAt;
 
 # Program ::= Statement* EOF     (whitespace/comments allowed before and after)
+# programP :: Parser Program
 let programP =
   do (bindP) {
     wsP;
