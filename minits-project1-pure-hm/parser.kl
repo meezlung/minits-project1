@@ -1005,21 +1005,29 @@ let parseExpr src =
     POk e _ _ => Ok e;
     PFail e => Err e;
   };
-  
-#   Sample usage (whole string must be ONE expression: no ";", nothing after):
-#     parseExpr "  1 + 2 * 3"   =>  Ok (+ 1 (* 2 3))        leading spaces ok
-#     parseExpr "f(1).x"        =>  Ok (. (call f [1]) x)
-#     parseExpr "1 + 2;"        =>  Err 1:6: expected end of input   (";" is statement syntax)
-#     parseExpr "1 + 2 x"       =>  Err 1:7: expected end of input   (leftover "x")
-#   To print the Result:
-#     let showR r = match r { Ok e => str_concat "Ok " (showExpr e);
-#                             Err e => str_concat "Err " (showParseError e); };
-#     let main = printAll [showR (parseExpr "1 + 2 * 3")];
 
-let showS s = str_join ["\"", s, "\""];
-let showE e = showExpr e;
+#   The whole string must be ONE expression (no ";", nothing after):
+#     parseExpr "1 + 2 * 3"  =>  Ok (+ 1 (* 2 3))
+#     parseExpr "1 + 2;"     =>  Err 1:6: expected end of input
+
+# =====================================================================
+# Part 9: Parser debugger and printers (testing helpers, not the parser)
+#   Usage:  let main = printAll [debug <printer> <parser> "<input>", ...];
+#   Pick the printer that matches what the parser returns:
+#     Expr -> showExpr / showAST    Stmt -> showStmt    String -> showStr
+# =====================================================================
+
+# showStr :: String -> String                    "a"  =>  "\"a\""
+let showStr s = str_join ["\"", s, "\""];
+
+# showList :: (a -> String) -> [a] -> String     showList showStr ["a", "b"]  =>  ["a", "b"]
 let showList show xs = str_join ["[", joinWith ", " (listMap show xs), "]"];
 
+# debug :: (a -> String) -> Parser a -> String -> String
+#   Runs ANY parser (no whitespace skip, no end-of-input check) and shows
+#   what it ate and what it left.
+#     debug showExpr exprP "1 + 2 x"    =>  ok (+ 1 2)   rest "x"
+#     debug showStr (charP "a") "b"     =>  fail 1:1: expected 'a'
 let debug show p src =
   match runP p (makeInput src) {
     POk x rest _ =>
@@ -1030,19 +1038,84 @@ let debug show p src =
     PFail e => str_concat "fail " (showParseError e);
   };
 
-# debug :: (a -> String) -> Parser a -> String -> String
-#   Runs ANY parser p (no whitespace skip, no end-of-input check) and shows
-#   what it ate and what it left. `show` turns the result into text.
-#     debug showE numberP "42 + 1"                       =>  ok 42   rest "+ 1"
-#     debug showE exprP "1 + 2 x"                        =>  ok (+ 1 2)   rest "x"
-#     debug showS (charP "a") "b"                        =>  fail 1:1: expected 'a'
-#     debug (showList showS) (manyP (charP "a")) "aab"   =>  ok ["a", "a"]   rest "b"
-#   Compare: parseExpr "1 + 2 x" FAILS, but debug ... exprP succeeds with rest "x".
-#   Print several at once:
-#     let main = printAll [debug showE numberP "42 + 1", debug showE exprP "1 + 2 x"];
-
+# printAll :: [String] -> IO Unit     prints each string on its own line (for main)
 letrec printAll lines =
   match lines {
     [] => outputLnIO "";
     l :: rest => outputLnIO l `bindIO` (fn _ => printAll rest);
   };
+
+# paren / rawBinOp: small helpers for showTypeAST and showAST below
+let paren s = str_join ["(", s, ")"];
+
+let rawBinOp op =
+  match op {
+    OpAdd => "OpAdd"; OpSub => "OpSub"; OpMul => "OpMul"; OpDiv => "OpDiv";
+    OpLt => "OpLt"; OpLe => "OpLe"; OpGt => "OpGt"; OpGe => "OpGe";
+    OpEq => "OpEq"; OpNeq => "OpNeq"; OpAnd => "OpAnd"; OpOr => "OpOr";
+  };
+
+# showTypeAST :: TypeExpr -> String   e.g. TyFun [Pair "x" TyNumber] TyString
+letrec showTypeAST t =
+  let arg u =
+    match u {
+      TyFun _ _ => paren (showTypeAST u);
+      TyRecord _ => paren (showTypeAST u);
+      _ => showTypeAST u;
+    } in
+  let field f = match f { Pair n u => str_join ["Pair \"", n, "\" ", arg u]; } in
+  match t {
+    TyNumber => "TyNumber";
+    TyBoolean => "TyBoolean";
+    TyString => "TyString";
+    TyNull => "TyNull";
+    TyFun ps r => str_join ["TyFun [", joinWith ", " (listMap field ps), "] ", arg r];
+    TyRecord fs => str_join ["TyRecord [", joinWith ", " (listMap field fs), "]"];
+  };
+
+# showTypeArg: showTypeAST, bracketed only when the type has parts inside it
+let showTypeArg t =
+  match t {
+    TyFun _ _ => paren (showTypeAST t);
+    TyRecord _ => paren (showTypeAST t);
+    _ => showTypeAST t;
+  };
+
+# showAST :: Expr -> String   the AST with its real constructor names
+#     debug showAST  exprP "x + 1"  =>  ok EBinary OpAdd (EVar "x") (ENum 1.0)   rest ""
+#     debug showExpr exprP "x + 1"  =>  ok (+ x 1)   rest ""
+letrec showAST e =
+  match e {
+    ENum n => str_concat "ENum " (float_to_string n);
+    EStr s => str_join ["EStr \"", s, "\""];
+    EBool b => if b then "EBool true" else "EBool false";
+    ENull => "ENull";
+    EVar x => str_join ["EVar \"", x, "\""];
+    EAssign x v => str_join ["EAssign \"", x, "\" ", paren (showAST v)];
+    EUnary op a => str_join ["EUnary ", (match op { OpNeg => "OpNeg"; OpNot => "OpNot"; }), " ", paren (showAST a)];
+    EBinary op a b => str_join ["EBinary ", rawBinOp op, " ", paren (showAST a), " ", paren (showAST b)];
+    EFun ps r body =>
+      str_join ["EFun [",
+                joinWith ", " (listMap (fn p => match p { Pair n t => str_join ["Pair \"", n, "\" ", showTypeArg t]; }) ps),
+                "] ", showTypeArg r, " ", paren (showAST body)];
+    ECall f args => str_join ["ECall ", paren (showAST f), " [", joinWith ", " (listMap showAST args), "]"];
+    EField t name => str_join ["EField ", paren (showAST t), " \"", name, "\""];
+    ERecord fs => str_join ["ERecord [", joinWith ", " (listMap (fn f => match f { Pair n v => str_join ["Pair \"", n, "\" ", paren (showAST v)]; }) fs), "]"];
+  };
+
+# Try every printer: uncomment, then run parser.kl on its own.
+# let main =
+#   printAll [
+#     debug showExpr exprP "x + 1 * 2",
+#     debug showAST exprP "x + 1 * 2",
+#     debug showAST exprP "(a: number): string => f(a).b",
+#     debug showStmt stmtP "let x: number = 1;",
+#     debug showProgram programP "let x = 1; x = x + 1;",
+#     debug showTypeExpr typeP "(x: number) => { a: string }",
+#     debug showTypeAST typeP "(x: number) => { a: string }",
+#     debug showStr identifierP "foo bar",
+#     debug (showList showStr) (manyP (charP "a")) "aab",
+#     debug showStmt stmtP "x = 1 +;"
+#   ];
+  
+
