@@ -1012,7 +1012,7 @@ let parseExpr src =
 
 # =====================================================================
 # Part 9: Parser debugger and printers (testing helpers, not the parser)
-#   Usage:  let main = printAll [debug <printer> <parser> "<input>", ...];
+#   Usage:  let main = printAll [debugParse <printer> <parser> "<input>", ...];
 #   Pick the printer that matches what the parser returns:
 #     Expr -> showExpr / showAST    Stmt -> showStmt    String -> showStr
 # =====================================================================
@@ -1023,12 +1023,12 @@ let showStr s = str_join ["\"", s, "\""];
 # showList :: (a -> String) -> [a] -> String     showList showStr ["a", "b"]  =>  ["a", "b"]
 let showList show xs = str_join ["[", joinWith ", " (listMap show xs), "]"];
 
-# debug :: (a -> String) -> Parser a -> String -> String
+# debugParse :: (a -> String) -> Parser a -> String -> String
 #   Runs ANY parser (no whitespace skip, no end-of-input check) and shows
 #   what it ate and what it left.
-#     debug showExpr exprP "1 + 2 x"    =>  ok (+ 1 2)   rest "x"
-#     debug showStr (charP "a") "b"     =>  fail 1:1: expected 'a'
-let debug show p src =
+#     debugParse showExpr exprP "1 + 2 x"    =>  ok (+ 1 2)   rest "x"
+#     debugParse showStr (charP "a") "b"     =>  fail 1:1: expected 'a'
+let debugParse show p src =
   match runP p (makeInput src) {
     POk x rest _ =>
       match rest {
@@ -1082,8 +1082,8 @@ let showTypeArg t =
   };
 
 # showAST :: Expr -> String   the AST with its real constructor names
-#     debug showAST  exprP "x + 1"  =>  ok EBinary OpAdd (EVar "x") (ENum 1.0)   rest ""
-#     debug showExpr exprP "x + 1"  =>  ok (+ x 1)   rest ""
+#     debugParse showAST  exprP "x + 1"  =>  ok EBinary OpAdd (EVar "x") (ENum 1.0)   rest ""
+#     debugParse showExpr exprP "x + 1"  =>  ok (+ x 1)   rest ""
 letrec showAST e =
   match e {
     ENum n => str_concat "ENum " (float_to_string n);
@@ -1106,16 +1106,16 @@ letrec showAST e =
 # Try every printer: uncomment, then run parser.kl on its own.
 # let main =
 #   printAll [
-#     debug showExpr exprP "x + 1 * 2",
-#     debug showAST exprP "x + 1 * 2",
-#     debug showAST exprP "(a: number): string => f(a).b",
-#     debug showStmt stmtP "let x: number = 1;",
-#     debug showProgram programP "let x = 1; x = x + 1;",
-#     debug showTypeExpr typeP "(x: number) => { a: string }",
-#     debug showTypeAST typeP "(x: number) => { a: string }",
-#     debug showStr identifierP "foo bar",
-#     debug (showList showStr) (manyP (charP "a")) "aab",
-#     debug showStmt stmtP "x = 1 +;"
+#     debugParse showExpr exprP "x + 1 * 2",
+#     debugParse showAST exprP "x + 1 * 2",
+#     debugParse showAST exprP "(a: number): string => f(a).b",
+#     debugParse showStmt stmtP "let x: number = 1;",
+#     debugParse showProgram programP "let x = 1; x = x + 1;",
+#     debugParse showTypeExpr typeP "(x: number) => { a: string }",
+#     debugParse showTypeAST typeP "(x: number) => { a: string }",
+#     debugParse showStr identifierP "foo bar",
+#     debugParse (showList showStr) (manyP (charP "a")) "aab",
+#     debugParse showStmt stmtP "x = 1 +;"
 #   ];
   
 
