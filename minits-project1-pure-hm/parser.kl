@@ -31,8 +31,26 @@ include "syntax.kl";
 
 # Input source length offset line column
 #   WHERE the parser is in the text. The text itself is never cut up: only
-#   the cursor (offset) moves forward. line/column are kept for error messages.
+#   the cursor (offset) moves forward, like a bookmark.
+#
+#   field    type    meaning                              changes?
+#   source   String  the whole program text               never
+#   length   Int     str_len source                       never
+#   offset   Int     index of the next char (from 0)      +1 per char eaten
+#   line     Int     current line (from 1)                +1 after a "\n"
+#   column   Int     current column (from 1)              +1 per char, 1 after "\n"
+#
+#   offset/length are for the parser: atEnd checks offset >= length, and
+#   furthest compares offsets. line/column are only for error messages
+#   ("2:1: expected ';'"). length is stored so atEnd needn't recompute it.
+#
 #   makeInput "let x" = Input "let x" 5 0 1 1      (offset 0 = line 1, column 1)
+#   after eating "let"   Input "let x" 5 3 1 4      (offset 3 points at ' ')
+#
+#   advanceInput across "a\nb":
+#     Input "a\nb" 3 0 1 1      start
+#     Input "a\nb" 3 1 1 2      after 'a'    column +1
+#     Input "a\nb" 3 2 2 1      after "\n"   line +1, column back to 1
 type Input
   = Input String Int Int Int Int;
 
@@ -231,12 +249,24 @@ letrec manyLoop p inp acc err =
 let manyP p =
   Parser (fn inp => manyLoop p inp [] noError);
 
+# manyPstr :: Parser String -> Parser String     (zero or more, glued into one String)
+#   manyPstr (charP "a")  on "aab"  =>  ok "aa", rest "b"
+#   manyPstr (charP "a")  on "b"    =>  ok "", rest "b"
+let manyPstr p =
+  mapP (fn xs => str_join xs) (manyP p);
+
 # someP :: Parser a -> Parser [a]           (one or more)
 # someP p : ONE OR MORE p.                                      grammar: p+
 #   someP (charP "a")  on "aab"  =>  ok ["a", "a"], rest "b"
 #   someP (charP "a")  on "b"    =>  fail 1:1 expected 'a'
 let someP p =
   p `bindP` (fn x => mapP (fn xs => x :: xs) (manyP p));
+
+# somePstr :: Parser String -> Parser String     (one or more, glued into one String)
+#   somePstr (charP "a")  on "aab"  =>  ok "aa", rest "b"
+#   somePstr (charP "a")  on "b"    =>  fail 1:1 expected 'a'
+let somePstr p =
+  mapP (fn xs => str_join xs) (someP p);
 
 # optionP :: Parser a -> Parser (Option a)  (optional)
 # optionP p : p OR NOTHING. Never fails.                        grammar: p?
@@ -271,6 +301,19 @@ let chainl1 p op =
     mapP
       (fn rest => listFoldl (fn acc pr => match pr { Pair f x => f acc x; }) first rest)
       (manyP (op `bindP` (fn f => mapP (fn x => Pair f x) p))));
+
+# chainr1 :: Parser a -> Parser (a -> a -> a) -> Parser a
+letrec chainr1 p op =
+  do (bindP) {
+    let! l = p;
+    orP
+      (do (bindP) {
+         let! f = op;
+         let! r = chainr1 p op;
+         pureP (f l r)
+       })
+      (pureP l)
+  };
 
 # notFollowedByP :: Parser a -> String -> Parser Unit
 # notFollowedByP p msg : LOOKAHEAD. Succeeds (eating nothing) only if p would FAIL here.
@@ -364,6 +407,9 @@ let isDigitChar c =
 
 let isLetterChar c =
   let o = str_ord c in ((o >= 65) && (o <= 90)) || ((o >= 97) && (o <= 122));
+
+let digitP = 
+    satisfyP "digit" isDigitChar;
 
 let isIdentStart c =
   isLetterChar c || (c == "_");
@@ -575,6 +621,15 @@ let stringP =
             POk s after e => POk (EStr s) after e;
           };
       }));
+
+# betweenP :: Parser a -> Parser b -> Parser c -> Parser b
+let betweenP startP valP endP = 
+    do (bindP) {
+        startP;
+        let! vals = valP;
+        endP;
+        pureP vals
+    };
 
 # =====================================================================
 # Part 6: Types
@@ -949,4 +1004,45 @@ let parseExpr src =
   match runP (wsP `thenP` (exprP `skipAfter` eofP)) (makeInput src) {
     POk e _ _ => Ok e;
     PFail e => Err e;
+  };
+  
+#   Sample usage (whole string must be ONE expression: no ";", nothing after):
+#     parseExpr "  1 + 2 * 3"   =>  Ok (+ 1 (* 2 3))        leading spaces ok
+#     parseExpr "f(1).x"        =>  Ok (. (call f [1]) x)
+#     parseExpr "1 + 2;"        =>  Err 1:6: expected end of input   (";" is statement syntax)
+#     parseExpr "1 + 2 x"       =>  Err 1:7: expected end of input   (leftover "x")
+#   To print the Result:
+#     let showR r = match r { Ok e => str_concat "Ok " (showExpr e);
+#                             Err e => str_concat "Err " (showParseError e); };
+#     let main = printAll [showR (parseExpr "1 + 2 * 3")];
+
+let showS s = str_join ["\"", s, "\""];
+let showE e = showExpr e;
+let showList show xs = str_join ["[", joinWith ", " (listMap show xs), "]"];
+
+let debug show p src =
+  match runP p (makeInput src) {
+    POk x rest _ =>
+      match rest {
+        Input s len off _ _ =>
+          str_join ["ok ", show x, "   rest \"", str_slice s off len, "\""];
+      };
+    PFail e => str_concat "fail " (showParseError e);
+  };
+
+# debug :: (a -> String) -> Parser a -> String -> String
+#   Runs ANY parser p (no whitespace skip, no end-of-input check) and shows
+#   what it ate and what it left. `show` turns the result into text.
+#     debug showE numberP "42 + 1"                       =>  ok 42   rest "+ 1"
+#     debug showE exprP "1 + 2 x"                        =>  ok (+ 1 2)   rest "x"
+#     debug showS (charP "a") "b"                        =>  fail 1:1: expected 'a'
+#     debug (showList showS) (manyP (charP "a")) "aab"   =>  ok ["a", "a"]   rest "b"
+#   Compare: parseExpr "1 + 2 x" FAILS, but debug ... exprP succeeds with rest "x".
+#   Print several at once:
+#     let main = printAll [debug showE numberP "42 + 1", debug showE exprP "1 + 2 x"];
+
+letrec printAll lines =
+  match lines {
+    [] => outputLnIO "";
+    l :: rest => outputLnIO l `bindIO` (fn _ => printAll rest);
   };
