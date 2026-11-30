@@ -1,11 +1,56 @@
 # tests.kl -- MiniTS test suite (pure-hm: the runtime executes `main`).
 #
-# Each test is a label and a Bool. `main` prints PASS/FAIL per test and a
+# Each test is a label and a Check. A Check is pass/fail plus, on failure,
+# what was expected and what your code actually produced. `main` prints
+# PASS/FAIL per test (with the expected/got diff under each FAIL) and a
 # summary line at the end.
 include "minits.kl";
 
+# Check ok detail   -- detail is only shown when ok is false
+type Check
+  = Check Bool String;
+
 type Test
-  = Test String Bool;
+  = Test String Check;
+
+# =====================================================================
+# Check helpers
+# =====================================================================
+
+let okC = Check true "";
+
+# failC expected got : a failed check showing both sides
+let failC expected got =
+  Check false (str_join ["expected: ", expected, "\n      got:      ", got]);
+
+# expectGot expected got : pass when the two texts are equal
+let expectGot expected got =
+  if expected == got then okC else failC expected got;
+
+# andC a b : both must pass; reports the FIRST failure
+let andC a b =
+  match a {
+    Check true _ => b;
+    Check false _ => a;
+  };
+
+# notC c : the inner check must FAIL (for tests written as `... == false`)
+let notC c =
+  match c {
+    Check true _ => Check false "expected this check to fail, but it passed";
+    Check false _ => okC;
+  };
+
+# boolC : wrap a plain Bool test (no extra detail available)
+let boolC b =
+  if b then okC else Check false "(condition was false)";
+
+# describeRun : what `run src` actually did, as text
+let describeRun src =
+  match run src {
+    Ok execution => str_concat "ran ok; globals: " (showGlobals execution);
+    Err e => showError e;
+  };
 
 # =====================================================================
 # Helpers
@@ -18,93 +63,106 @@ let globalValue src name =
     Ok execution => getGlobal execution name;
   };
 
-let numIs src name n =
-  match globalValue src name {
-    Some (VNum m) => m == n;
-    _ => false;
+# checkGlobal src name expectedText okFn : run src, test global `name` with okFn
+let checkGlobal src name expectedText okFn =
+  match run src {
+    Err e => failC (str_join [name, " = ", expectedText]) (showError e);
+    Ok execution =>
+      match getGlobal execution name {
+        None =>
+          failC (str_join [name, " = ", expectedText])
+                (str_join ["no global `", name, "`; globals: ", showGlobals execution]);
+        Some v =>
+          if okFn v then okC
+          else failC (str_join [name, " = ", expectedText]) (str_join [name, " = ", showValue v]);
+      };
   };
+
+let numIs src name n =
+  checkGlobal src name (showValue (VNum n))
+    (fn v => match v { VNum m => m == n; _ => false; });
 
 let strIs src name s =
-  match globalValue src name {
-    Some (VStr t) => t == s;
-    _ => false;
-  };
+  checkGlobal src name (showValue (VStr s))
+    (fn v => match v { VStr t => t == s; _ => false; });
 
 let boolIs src name b =
-  match globalValue src name {
-    Some (VBool c) => c == b;
-    _ => false;
-  };
+  checkGlobal src name (showValue (VBool b))
+    (fn v => match v { VBool c => c == b; _ => false; });
 
 let nullIs src name =
-  match globalValue src name {
-    Some VNull => true;
-    _ => false;
-  };
+  checkGlobal src name "null"
+    (fn v => match v { VNull => true; _ => false; });
 
 # valueShows: compare a global's displayed value (records, functions)
 let valueShows src name text =
-  match globalValue src name {
-    Some v => showValue v == text;
-    None => false;
-  };
+  checkGlobal src name text (fn v => showValue v == text);
 
 # notGlobal: the program runs, and `name` is not a top-level binding
 let notGlobal src name =
   match run src {
-    Err _ => false;
+    Err e => failC (str_join ["runs, with no global `", name, "`"]) (showError e);
     Ok execution =>
       match getGlobal execution name {
-        None => true;
-        Some _ => false;
+        None => okC;
+        Some v =>
+          failC (str_join ["no global `", name, "`"]) (str_join [name, " = ", showValue v]);
       };
   };
 
 # runsOk: the whole pipeline succeeds
 let runsOk src =
   match run src {
-    Ok _ => true;
-    Err _ => false;
+    Ok _ => okC;
+    Err e => failC "runs ok" (showError e);
   };
 
 # globalsAre: compare every global at once, e.g. "x = 7, a = false"
 let globalsAre src text =
   match run src {
-    Ok execution => showGlobals execution == text;
-    Err _ => false;
+    Ok execution => expectGot text (showGlobals execution);
+    Err e => failC text (showError e);
   };
 
 # --- parse-level helpers
 
 let parsesTo src text =
   match parse src {
-    Ok prog => showProgram prog == text;
-    Err _ => false;
+    Ok prog => expectGot text (showProgram prog);
+    Err e => failC text (str_concat "parse error at " (showParseError e));
   };
 
 let exprParsesTo src text =
   match parseExpr src {
-    Ok e => showExpr e == text;
-    Err _ => false;
+    Ok e => expectGot text (showExpr e);
+    Err err => failC text (str_concat "parse error at " (showParseError err));
   };
 
 let parseFails src =
   match parse src {
-    Ok _ => false;
-    Err _ => true;
+    Ok prog => failC "a parse error" (str_concat "parsed ok: " (showProgram prog));
+    Err _ => okC;
   };
 
 # parseFailsAt: rejected with the error reported at line:column
 let parseFailsAt src line col =
   match parse src {
-    Ok _ => false;
-    Err (ParseError _ l c _) => (l == line) && (c == col);
+    Ok prog =>
+      failC (str_join ["parse error at ", int_to_string line, ":", int_to_string col])
+            (str_concat "parsed ok: " (showProgram prog));
+    Err err =>
+      match err {
+        ParseError _ l c _ =>
+          if (l == line) && (c == col) then okC
+          else failC (str_join ["parse error at ", int_to_string line, ":", int_to_string col])
+                     (str_concat "parse error at " (showParseError err));
+      };
   };
 
 let parseOk src =
   match parse src {
-    Ok _ => true;
-    Err _ => false;
+    Ok _ => okC;
+    Err e => failC "parses ok" (str_concat "parse error at " (showParseError e));
   };
 
 # --- type-level helpers
@@ -131,31 +189,33 @@ let typeErrorKind e =
 # typeErrorIs: run fails at the type-checking stage with this kind of error
 let typeErrorIs src kindName =
   match run src {
-    Err (TypeFailure e) => typeErrorKind e == kindName;
-    _ => false;
+    Err (TypeFailure e) =>
+      if typeErrorKind e == kindName then okC
+      else failC kindName (str_join [typeErrorKind e, "  (", showTypeError e, ")"]);
+    _ => failC kindName (describeRun src);
   };
 
 let typeChecks src =
   match parse src {
-    Err _ => false;
+    Err e => failC "type checks" (str_concat "parse error at " (showParseError e));
     Ok prog =>
       match checkProgram prog {
-        Ok _ => true;
-        Err _ => false;
+        Ok _ => okC;
+        Err e => failC "type checks" (str_concat "type error: " (showTypeError e));
       };
   };
 
 # globalTypeIs: the checker's type for a top-level name, in MiniTS syntax
 let globalTypeIs src name text =
   match parse src {
-    Err _ => false;
+    Err e => failC (str_join [name, ": ", text]) (str_concat "parse error at " (showParseError e));
     Ok prog =>
       match checkProgramEnv prog {
-        Err _ => false;
+        Err e => failC (str_join [name, ": ", text]) (str_concat "type error: " (showTypeError e));
         Ok env =>
           match lookupType env name {
-            None => false;
-            Some t => showType t == text;
+            None => failC (str_join [name, ": ", text]) (str_join ["no type for `", name, "`"]);
+            Some t => expectGot (str_join [name, ": ", text]) (str_join [name, ": ", showType t]);
           };
       };
   };
@@ -163,37 +223,50 @@ let globalTypeIs src name text =
 # typesEqual: are the two annotations (as `let` annotations) the same type?
 let typesEqual a b =
   match parse (str_join ["let a: ", a, " = null; let b: ", b, " = null;"]) {
-    Err _ => false;
+    Err e => failC "types equal" (str_concat "parse error at " (showParseError e));
     Ok (Program (SLet _ (Some ta) _ :: SLet _ (Some tb) _ :: [])) =>
       match resolveType ta {
-        Err _ => false;
+        Err e => failC "types equal" (str_concat "type error: " (showTypeError e));
         Ok x =>
           match resolveType tb {
-            Err _ => false;
-            Ok y => typeEq x y;
+            Err e => failC "types equal" (str_concat "type error: " (showTypeError e));
+            Ok y =>
+              if typeEq x y then okC
+              else failC "types equal" (str_join [showType x, "  vs  ", showType y]);
           };
       };
-    Ok _ => false;
+    Ok prog => failC "two let statements" (showProgram prog);
   };
 
 # --- runtime-level helpers
 
 let divisionByZero src =
   match run src {
-    Err (RuntimeFailure DivisionByZero) => true;
-    _ => false;
+    Err (RuntimeFailure DivisionByZero) => okC;
+    _ => failC "Runtime error: division by zero" (describeRun src);
+  };
+
+# runFailsAs: run fails at this stage ("parse", "type" or "runtime")
+let runFailsAs src stage =
+  match run src {
+    Err (ParseFailure _) => expectGot (str_concat stage " error") "parse error";
+    Err (TypeFailure _) => expectGot (str_concat stage " error") "type error";
+    Err (RuntimeFailure _) => expectGot (str_concat stage " error") "runtime error";
+    Ok execution => failC (str_concat stage " error") (describeRun src);
   };
 
 # execInvalid: execute an AST directly (no type checking) and expect a
 # defensive InvalidRuntimeOperation error.
 let execInvalid stmts =
   match execProgram (Program stmts) {
-    Err (InvalidRuntimeOperation _) => true;
-    _ => false;
+    Err (InvalidRuntimeOperation _) => okC;
+    Err e => failC "InvalidRuntimeOperation" (showRuntimeError e);
+    Ok execution => failC "InvalidRuntimeOperation" (str_concat "ran ok; globals: " (showGlobals execution));
   };
 
 let num n =
   ENum n;
+
 
 # =====================================================================
 # 1. Spec examples (Item 1c and Item 6a)
@@ -207,8 +280,8 @@ let specExamples = [
 
   Test "1c counter closure: counter = 2, a = 1, b = 2"
     (numIs "let counter = 0; let next = (): number => (counter = counter + 1); let a = next(); let b = next();" "counter" 2.0
-      && numIs "let counter = 0; let next = (): number => (counter = counter + 1); let a = next(); let b = next();" "a" 1.0
-      && numIs "let counter = 0; let next = (): number => (counter = counter + 1); let a = next(); let b = next();" "b" 2.0),
+      `andC` numIs "let counter = 0; let next = (): number => (counter = counter + 1); let a = next(); let b = next();" "a" 1.0
+      `andC` numIs "let counter = 0; let next = (): number => (counter = counter + 1); let a = next(); let b = next();" "b" 2.0),
 
   Test "1c makeAdder: result = 15"
     (numIs
@@ -222,7 +295,7 @@ let specExamples = [
 
   Test "1c student fields: name = \"Alice\", nextYear = 2027"
     (strIs "let student = { name: \"Alice\", year: 2026 }; let name = student.name; let nextYear = student.year + 1;" "name" "Alice"
-      && numIs "let student = { name: \"Alice\", year: 2026 }; let name = student.name; let nextYear = student.year + 1;" "nextYear" 2027.0),
+      `andC` numIs "let student = { name: \"Alice\", year: 2026 }; let name = student.name; let nextYear = student.year + 1;" "nextYear" 2027.0),
 
   Test "6a escaping closure: result = 42"
     (numIs "let f = (): number => 0;\n{\n  let x = 41;\n  f = (): number => x + 1;\n}\nlet result = f();" "result" 42.0),
@@ -259,7 +332,7 @@ let specExamples = [
     (numIs
       "let operations = {\n  square: (x: number): number => x * x,\n  greet: (name: string): string => \"Hello, \" + name\n};\nlet result = operations.square(4);\nlet message = operations.greet(\"MiniTS\");"
       "result" 16.0
-      && strIs
+      `andC` strIs
       "let operations = {\n  square: (x: number): number => x * x,\n  greet: (name: string): string => \"Hello, \" + name\n};\nlet result = operations.square(4);\nlet message = operations.greet(\"MiniTS\");"
       "message" "Hello, MiniTS"),
 
@@ -439,8 +512,8 @@ let parserTests = [
 let checkerTests = [
   # --- literals, variables, assignment
   Test "T-Number, T-String, T-Bool, T-Null"
-    (globalTypeIs "let a = 1;" "a" "number" && globalTypeIs "let a = \"s\";" "a" "string"
-      && globalTypeIs "let a = true;" "a" "boolean" && globalTypeIs "let a = null;" "a" "null"),
+    (globalTypeIs "let a = 1;" "a" "number" `andC` globalTypeIs "let a = \"s\";" "a" "string"
+      `andC` globalTypeIs "let a = true;" "a" "boolean" `andC` globalTypeIs "let a = null;" "a" "null"),
   Test "T-Var: unbound variable" (typeErrorIs "let a = b;" "UnboundVariable"),
   Test "T-Assign has the variable's type" (globalTypeIs "let x = 1; let y = (x = 2);" "y" "number"),
   Test "assignment to an undeclared variable" (typeErrorIs "y = 1;" "UnboundVariable"),
@@ -499,12 +572,12 @@ let checkerTests = [
   Test "field access on a non-record" (typeErrorIs "let n = 1; let v = n.a;" "NotARecord"),
   Test "record types ignore field order" (typesEqual "{ x: number; y: string; }" "{ y: string; x: number; }"),
   Test "record annotation with reordered fields" (typeChecks "let p: { x: number; y: string; } = { y: \"a\", x: 1 };"),
-  Test "record types need exactly the same field names" (typesEqual "{ x: number; }" "{ x: number; y: number; }" == false),
-  Test "record types need the same field types" (typesEqual "{ x: number; }" "{ x: string; }" == false),
+  Test "record types need exactly the same field names" (notC (typesEqual "{ x: number; }" "{ x: number; y: number; }")),
+  Test "record types need the same field types" (notC (typesEqual "{ x: number; }" "{ x: string; }")),
   Test "reordered record fields inside a function type"
     (typesEqual "(p: { a: number; b: string; }) => number" "(q: { b: string; a: number; }) => number"),
   Test "function types compare parameters in order"
-    (typesEqual "(a: number, b: string) => null" "(a: string, b: number) => null" == false),
+    (notC (typesEqual "(a: number, b: string) => null" "(a: string, b: number) => null")),
   Test "nested record field access" (globalTypeIs "let r = { inner: { v: true } }; let b = r.inner.v;" "b" "boolean"),
 
   # --- statements and scopes
@@ -534,7 +607,7 @@ let checkerTests = [
 let evalTests = [
   # --- literals and operators
   Test "E-Number, E-String, E-Bool, E-Null"
-    (numIs "let a = 1.5;" "a" 1.5 && strIs "let a = \"s\";" "a" "s" && boolIs "let a = false;" "a" false && nullIs "let a = null;" "a"),
+    (numIs "let a = 1.5;" "a" 1.5 `andC` strIs "let a = \"s\";" "a" "s" `andC` boolIs "let a = false;" "a" false `andC` nullIs "let a = null;" "a"),
   Test "numeric division is not integer division" (numIs "let a = 7 / 2;" "a" 3.5),
   Test "ordinary floating-point rounding" (numIs "let a = 0.1 + 0.2;" "a" (0.1 +. 0.2)),
   Test "precedence at run time" (numIs "let a = 2 + 3 * 4 - 10 / 5;" "a" 12.0),
@@ -542,7 +615,7 @@ let evalTests = [
   Test "right-associative assignment: x = y = 5"
     (globalsAre "let x = 0; let y = 0; x = y = 5;" "x = 5, y = 5"),
   Test "assignment returns the assigned value" (numIs "let x = 0; let y = (x = 9) + 1;" "y" 10.0),
-  Test "unary minus and not" (numIs "let a = -(2 + 3);" "a" (0.0 -. 5.0) && boolIs "let a = !(1 < 2);" "a" false),
+  Test "unary minus and not" (numIs "let a = -(2 + 3);" "a" (0.0 -. 5.0) `andC` boolIs "let a = !(1 < 2);" "a" false),
   Test "comparisons" (globalsAre "let a = 1 < 2; let b = 2 <= 2; let c = 1 > 2; let d = 3 >= 4;" "a = true, b = true, c = false, d = false"),
   Test "string concatenation with escapes"
     (strIs "let s = \"line1\\n\" + \"tab\\there \\\"q\\\"\";" "s" "line1\ntab\there \"q\""),
@@ -558,9 +631,9 @@ let evalTests = [
   Test "E-DivZero: division by zero is a runtime error" (divisionByZero "let a = 1 / 0;"),
   Test "division by a computed zero" (divisionByZero "let z = 2 - 2; let a = 5 / z;"),
   Test "division by zero inside a function" (divisionByZero "let f = (x: number): number => 1 / x; let a = f(0);"),
-  Test "an error stops execution (no Execution is returned)" (runsOk "let a = 1; let b = 1 / 0; let c = 2;" == false),
+  Test "an error stops execution (no Execution is returned)" (notC (runsOk "let a = 1; let b = 1 / 0; let c = 2;")),
   Test "an unselected branch does not raise" (runsOk "if (false) { let z = 1 / 0; }"),
-  Test "a type-incorrect program is never executed" (divisionByZero "let a = 1 / 0; let b = 1 + true;" == false),
+  Test "a type-incorrect program is never executed" (notC (divisionByZero "let a = 1 / 0; let b = 1 + true;")),
 
   # --- statements
   Test "S-IfTrue" (numIs "let x = 0; if (1 < 2) { x = 1; } else { x = 2; }" "x" 1.0),
@@ -611,11 +684,11 @@ let evalTests = [
   Test "getGlobal returns None for an absent name" (notGlobal "let a = 1;" "b"),
   Test "getGlobal reads the current store value" (numIs "let a = 1; a = a + 1; a = a * 10;" "a" 20.0),
   Test "parse errors are reported as ParseFailure"
-    (match run "let = ;" { Err (ParseFailure _) => true; _ => false; }),
+    (runFailsAs "let = ;" "parse"),
   Test "type errors are reported as TypeFailure"
-    (match run "let a = 1 + true;" { Err (TypeFailure _) => true; _ => false; }),
+    (runFailsAs "let a = 1 + true;" "type"),
   Test "runtime errors are reported as RuntimeFailure"
-    (match run "let a = 1 / 0;" { Err (RuntimeFailure _) => true; _ => false; })
+    (runFailsAs "let a = 1 / 0;" "runtime")
 ];
 
 # =====================================================================
@@ -668,10 +741,13 @@ letrec report tests passed failed =
         (str_join ["\n", int_to_string passed, " passed, ", int_to_string failed, " failed, ",
                    int_to_string (passed + failed), " total"]);
     Test label ok :: rest =>
-      if ok then
-        outputLnIO (str_concat "PASS  " label) `bindIO` (fn _ => report rest (passed + 1) failed)
-      else
-        outputLnIO (str_concat "FAIL  " label) `bindIO` (fn _ => report rest passed (failed + 1));
+      match ok {
+        Check true _ =>
+          outputLnIO (str_concat "PASS  " label) `bindIO` (fn _ => report rest (passed + 1) failed);
+        Check false detail =>
+          outputLnIO (str_join ["FAIL  ", label, "\n      ", detail])
+            `bindIO` (fn _ => report rest passed (failed + 1));
+      };
   };
 
 let main =
