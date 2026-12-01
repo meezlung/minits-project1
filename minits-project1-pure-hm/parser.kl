@@ -362,15 +362,7 @@ let textP s =
           PFail (errorAt inp (str_join ["expected '", s, "'"]));
     });
 
-# Character classes (str_ord gives the code point).
-# isDigitChar :: String -> Bool
-let isDigitChar c =
-  let o = str_ord c in (o >= 48) && (o <= 57);
-
-# isLetterChar :: String -> Bool
-let isLetterChar c =
-  let o = str_ord c in ((o >= 65) && (o <= 90)) || ((o >= 97) && (o <= 122));
-
+# Character classes: isDigitChar and isLetterChar are in util.kl.
 # isIdentStart :: String -> Bool
 let isIdentStart c =
   isLetterChar c || (c == "_");
