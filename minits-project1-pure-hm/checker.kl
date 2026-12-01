@@ -667,3 +667,18 @@ let debugCheck src =
           };
       };
   };
+
+# Try every helper: uncomment, then run checker.kl on its own.
+#   (printAll is in parser.kl, Part 9.)
+# let main =
+#   printAll [
+#     debugType "(a: number): number => a * 2",
+#     debugType "{ a: 1, b: \"s\" }",
+#     debugType "1 + \"a\"",
+#     debugType "x",
+#     debugCheck "let x = 1; let s = \"a\";",
+#     debugCheck "let f = (n: number): number => n; let r = { a: f };",
+#     debugCheck "let x: number = true;",
+#     debugCheck "y = 1;",
+#     debugCheck "let x = ;"
+#   ];
