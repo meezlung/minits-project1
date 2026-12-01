@@ -27,7 +27,7 @@ Each file includes the one before it, so nothing is defined twice:
 
 | File | Contents |
 |---|---|
-| `util.kl` | `Result a e` (success first), `Pair`, list helpers, `floatToText` (`Option` is built into KLang) |
+| `util.kl` | `Result a e` (success first), `Pair`, list, string, character and number helpers, `printAll` (`Option` is built into KLang) |
 | `syntax.kl` | AST: `TypeExpr`, `UnOp`, `BinOp`, `Expr`, `Stmt`, `Program`; printers |
 | `parser.kl` | Parser type, combinators, character and text parsers, the grammar, `parse` |
 | `checker.kl` | `Type`, `TypeError`, `TypeEnv`, `checkExpr`, `checkStmt`, `checkProgram` |

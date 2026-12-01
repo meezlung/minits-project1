@@ -1,4 +1,5 @@
-# util.kl -- general-purpose types and list helpers shared by every stage.
+# util.kl -- general-purpose types and helpers (lists, strings, characters,
+# numbers, IO) shared by every stage. Nothing here knows about MiniTS.
 #
 # Include chain (each file includes the one before it, so nothing is ever
 # defined twice):
@@ -100,6 +101,49 @@ let joinWith sep parts =
       p :: more => go p more;
     };
 
+# concatAll :: [[a]] -> [a]    joins lists, in order
+#   concatAll [[1, 2], [], [3]]  =>  [1, 2, 3]
+letrec concatAll groups =
+  match groups {
+    [] => [];
+    g :: rest => listAppend g (concatAll rest);
+  };
+
+# ---------------------------------------------------------------------
+# Strings
+
+# repeatText :: Int -> String -> String
+#   repeatText 3 "ab"  =>  "ababab"
+let repeatText count text =
+  letrec go remaining acc =
+    if remaining <= 0 then str_join acc else go (remaining - 1) (text :: acc)
+  in
+    go count [];
+
+# quoteChars :: [String] -> String     ["a", "b"]  =>  "'a', 'b'"   (for error messages)
+let quoteChars cs =
+  joinWith ", " (listMap (fn c => str_join ["'", c, "'"]) cs);
+
+# paren :: String -> String         "x"  =>  "(x)"
+let paren s = str_join ["(", s, ")"];
+
+# showStr :: String -> String                    "a"  =>  "\"a\""
+let showStr s = str_join ["\"", s, "\""];
+
+# showList :: (a -> String) -> [a] -> String     showList showStr ["a", "b"]  =>  ["a", "b"]
+let showList show xs = str_join ["[", joinWith ", " (listMap show xs), "]"];
+
+# ---------------------------------------------------------------------
+# Characters (str_ord gives the code point)
+
+# isDigitChar :: String -> Bool
+let isDigitChar c =
+  let o = str_ord c in (o >= 48) && (o <= 57);
+
+# isLetterChar :: String -> Bool
+let isLetterChar c =
+  let o = str_ord c in ((o >= 65) && (o <= 90)) || ((o >= 97) && (o <= 122));
+
 # ---------------------------------------------------------------------
 # Numbers
 
@@ -122,3 +166,16 @@ let floatToText x =
        float_to_string x)
   else
     float_to_string x;
+
+# ---------------------------------------------------------------------
+# IO
+
+# printAll :: [String] -> IO Unit
+#   Prints each string on its own line, then one blank line. For debug mains:
+#     let main = printAll [showStr "a", showList showStr ["b", "c"]];
+#   prints  "a"  then  ["b", "c"]
+letrec printAll lines =
+  match lines {
+    [] => outputLnIO "";
+    l :: rest => outputLnIO l `bindIO` (fn _ => printAll rest);
+  };
