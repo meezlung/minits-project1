@@ -196,8 +196,8 @@ let showRuntimeError e =
 # =====================================================================
 
 # invalidOp :: String -> Result a RuntimeError
-let invalidOp errMsg =
-  Err (InvalidRuntimeOperation errMsg);
+let invalidOp what =
+  Err (InvalidRuntimeOperation what);
 
 # delta1 :: UnOp -> Value -> Result Value RuntimeError
 let delta1 op v =
@@ -215,25 +215,25 @@ let delta1 op v =
   };
 
 # numbers :: String -> Value -> Value -> (Float -> Float -> Result Value RuntimeError) -> Result Value RuntimeError
-# numbers errMsg a b k : the shared "both operands must be numbers" check
+# numbers what a b k : the shared "both operands must be numbers" check
 #   for the arithmetic and comparison operators in delta2.
 #   - If a and b are both VNum, unwrap them to plain Floats x and y and
 #     return  k x y  (k says what the operator actually computes).
-#   - Otherwise return  invalidOp errMsg.
-#   errMsg : the error text, e.g. "invalid operands for -"
-#   k      : what to do with the two floats, e.g. (fn x y => Ok (VNum (x -. y)))
+#   - Otherwise return  invalidOp what.
+#   what : the error text, e.g. "invalid operands for -"
+#   k    : what to do with the two floats, e.g. (fn x y => Ok (VNum (x -. y)))
 #   Examples:
 #     numbers "bad -" (VNum 5.0) (VNum 3.0) (fn x y => Ok (VNum (x -. y)))   =>  Ok (VNum 2.0)
 #     numbers "bad <" (VNum 1.0) (VNum 2.0) (fn x y => Ok (VBool (x <. y)))  =>  Ok (VBool true)
 #     numbers "bad -" (VNum 5.0) (VBool true) k                               =>  Err (InvalidRuntimeOperation "bad -")
-let numbers errMsg a b k =
+let numbers what a b k =
   match a {
     VNum x =>
       (match b {
          VNum y => k x y;
-         _ => invalidOp errMsg;
+         _ => invalidOp what;
        });
-    _ => invalidOp errMsg;
+    _ => invalidOp what;
   };
 
 # primitiveEquals :: Value -> Value -> Option Bool   (None: not the same primitive type)
@@ -251,28 +251,28 @@ let primitiveEquals a b =
 #   A new operator twist adds one line here (and one in binaryResultType).
 #   OpAdd (VNum 1) (VNum 2) -> Ok (VNum 3)     OpDiv (VNum 1) (VNum 0) -> Err DivisionByZero
 let delta2 op a b =
-  let errMsg = str_join ["invalid operands for ", binOpText op] in
+  let what = str_join ["invalid operands for ", binOpText op] in
   match op {
     OpAdd =>
       match a {
-        VStr x => (match b { VStr y => Ok (VStr (str_concat x y)); _ => invalidOp errMsg; });
-        _ => numbers errMsg a b (fn x y => Ok (VNum (x +. y)));
+        VStr x => (match b { VStr y => Ok (VStr (str_concat x y)); _ => invalidOp what; });
+        _ => numbers what a b (fn x y => Ok (VNum (x +. y)));
       };
-    OpSub => numbers errMsg a b (fn x y => Ok (VNum (x -. y)));
-    OpMul => numbers errMsg a b (fn x y => Ok (VNum (x *. y)));
-    OpDiv => numbers errMsg a b (fn x y => if y == 0.0 then Err DivisionByZero else Ok (VNum (x /. y)));
-    OpLt => numbers errMsg a b (fn x y => Ok (VBool (x <. y)));
-    OpLe => numbers errMsg a b (fn x y => Ok (VBool (x <=. y)));
-    OpGt => numbers errMsg a b (fn x y => Ok (VBool (x >. y)));
-    OpGe => numbers errMsg a b (fn x y => Ok (VBool (x >=. y)));
+    OpSub => numbers what a b (fn x y => Ok (VNum (x -. y)));
+    OpMul => numbers what a b (fn x y => Ok (VNum (x *. y)));
+    OpDiv => numbers what a b (fn x y => if y == 0.0 then Err DivisionByZero else Ok (VNum (x /. y)));
+    OpLt => numbers what a b (fn x y => Ok (VBool (x <. y)));
+    OpLe => numbers what a b (fn x y => Ok (VBool (x <=. y)));
+    OpGt => numbers what a b (fn x y => Ok (VBool (x >. y)));
+    OpGe => numbers what a b (fn x y => Ok (VBool (x >=. y)));
     OpEq =>
       (match primitiveEquals a b {
-         None => invalidOp errMsg;
+         None => invalidOp what;
          Some same => Ok (VBool same);
        });
     OpNeq =>
       (match primitiveEquals a b {
-         None => invalidOp errMsg;
+         None => invalidOp what;
          Some same => Ok (VBool (if same then false else true));
        });
     OpAnd => invalidOp "&& is not a strict operator";
@@ -613,14 +613,14 @@ let execProgram prog =
 #   evaluator does (including InvalidRuntimeOperation for ill-typed code).
 # =====================================================================
 
-# showBinding :: Pair String Int -> String        Pair "x" 0  =>  x ↦ 0
+# showBinding :: Pair String Int -> String        Pair "x" 0  =>  x -> 0
 let showBinding b =
   match b {
-    Pair name loc => str_join [name, " ↦ ", int_to_string loc];
+    Pair name loc => str_join [name, " -> ", int_to_string loc];
   };
 
 # showEnv :: Env -> String     one [...] per scope, innermost scope first
-#   showEnv (Env [[Pair "y" 3], [Pair "x" 0]])  =>  [[y ↦ 3], [x ↦ 0]]
+#   showEnv (Env [[Pair "y" 3], [Pair "x" 0]])  =>  [[y -> 3], [x -> 0]]
 let showEnv env =
   match env {
     Env scopes =>
@@ -633,14 +633,14 @@ let showEnv env =
   };
 
 # showStore :: Store -> String     boxes newest first, plus the next free box
-#   showStore (Store 2 [Pair 1 (VNum 7.0), Pair 0 (VStr "a")])  =>  next 2 [1 ↦ 7, 0 ↦ "a"]
+#   showStore (Store 2 [Pair 1 (VNum 7.0), Pair 0 (VStr "a")])  =>  next 2 [1 -> 7, 0 -> "a"]
 let showStore store =
   match store {
     Store next cells =>
       str_join [
         "next ", int_to_string next, " [",
         joinWith ", "
-          (listMap (fn c => match c { Pair loc v => str_join [int_to_string loc, " ↦ ", showValue v]; }) cells),
+          (listMap (fn c => match c { Pair loc v => str_join [int_to_string loc, " -> ", showValue v]; }) cells),
         "]"
       ];
   };
@@ -663,11 +663,11 @@ letrec traceStmts stmts env store =
 # traceEval :: String -> String    step-by-step Env/Store after each top-level statement
 #     traceEval "let x = 1; x = 5;"  =>
 #       (let x 1)
-#           env   [[x ↦ 0]]
-#           store next 1 [0 ↦ 1]
+#           env   [[x -> 0]]
+#           store next 1 [0 -> 1]
 #       (expr (= x 5))
-#           env   [[x ↦ 0]]
-#           store next 1 [0 ↦ 5]
+#           env   [[x -> 0]]
+#           store next 1 [0 -> 5]
 let traceEval src =
   match parse src {
     Err e => str_concat "parse fail " (showParseError e);
@@ -677,7 +677,7 @@ let traceEval src =
 # debugEvalIn :: String -> String -> String
 #   Runs a program, then evaluates ONE expression in its final Env/Store, and
 #   shows the value and the store afterwards.
-#     debugEvalIn "let x = 1;" "x = x + 1"  =>  value 2   store next 1 [0 ↦ 2]
+#     debugEvalIn "let x = 1;" "x = x + 1"  =>  value 2   store next 1 [0 -> 2]
 let debugEvalIn src exprSrc =
   match parse src {
     Err e => str_concat "parse fail (program) " (showParseError e);

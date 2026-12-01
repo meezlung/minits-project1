@@ -803,14 +803,7 @@ let defensiveTests = [
 # Running
 # =====================================================================
 
-# concatAll :: [[Test]] -> [Test]    joins test groups, in order
-letrec concatAll groups =
-  match groups {
-    [] => [];
-    g :: rest => listAppend g (concatAll rest);
-  };
-
-# allTests :: [Test]
+# allTests :: [Test]     (concatAll is in util.kl)
 # One group per line. To add a part's tests, add its name on a new line;
 # to skip a group, comment its line out with #. No trailing comma after the last one.
 let allTests = concatAll [

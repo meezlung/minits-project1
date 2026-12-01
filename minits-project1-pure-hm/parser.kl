@@ -323,6 +323,10 @@ let chainl1 p op =
       (manyP (op `bindP` (fn f => mapP (fn x => Pair f x) p))));
 
 # chainr1 :: Parser a -> Parser (a -> a -> a) -> Parser a
+# chainr1 p op : p (op p)*, combined RIGHT to LEFT.   (right-associative operators)
+#   Like chainl1, but  a op b op c  becomes  a op (b op c)  (e.g. a ** b ** c).
+#   chainr1 digitP (mapP (fn _ => fn a b => str_join ["(", a, "^", b, ")"]) (charP "^"))
+#     on "1^2^3"  =>  ok "(1^(2^3))", rest ""
 letrec chainr1 p op =
   do (bindP) {
     let! l = p;
@@ -425,10 +429,6 @@ let charP c =
 let itemP =
   satisfyP "any character" (fn _ => true);
 
-# quoteChars :: [String] -> String     ["a", "b"]  =>  "'a', 'b'"   (for error messages)
-let quoteChars cs =
-  joinWith ", " (listMap (fn c => str_join ["'", c, "'"]) cs);
-
 # oneOfP :: [String] -> Parser String
 # oneOfP cs : one character that IS in cs.
 #   oneOfP ["'", "\""]  on "'hi'"  =>  ok "'", rest "hi'"
@@ -475,7 +475,7 @@ let textP s =
 #   digitP  on "7x"  =>  ok "7", rest "x"
 #   digitP  on "x7"  =>  fail 1:1 expected digit
 let digitP =
-    satisfyP "digit" isDigitChar;
+  satisfyP "digit" isDigitChar;
 
 # isIdentStart :: String -> Bool
 let isIdentStart c =
@@ -715,13 +715,15 @@ let stringP =
       }));
 
 # betweenP :: Parser a -> Parser b -> Parser c -> Parser b
+# betweenP open p close : open, then p, then close; keeps only p's result.
+#   betweenP (charP "(") digitP (charP ")")  on "(7)x"  =>  ok "7", rest "x"
 let betweenP startP valP endP =
-    do (bindP) {
-        startP;
-        let! vals = valP;
-        endP;
-        pureP vals
-    };
+  do (bindP) {
+    startP;
+    let! vals = valP;
+    endP;
+    pureP vals
+  };
 
 # =====================================================================
 # Part 6: Types
@@ -1141,13 +1143,8 @@ let parseExpr src =
 #   Usage:  let main = printAll [debugParse <printer> <parser> "<input>", ...];
 #   Pick the printer that matches what the parser returns:
 #     Expr -> showExpr / showAST    Stmt -> showStmt    String -> showStr
+#   showStr, showList, paren and printAll are in util.kl.
 # =====================================================================
-
-# showStr :: String -> String                    "a"  =>  "\"a\""
-let showStr s = str_join ["\"", s, "\""];
-
-# showList :: (a -> String) -> [a] -> String     showList showStr ["a", "b"]  =>  ["a", "b"]
-let showList show xs = str_join ["[", joinWith ", " (listMap show xs), "]"];
 
 # debugParse :: (a -> String) -> Parser a -> String -> String
 #   Runs ANY parser (no whitespace skip, no end-of-input check) and shows
@@ -1163,17 +1160,6 @@ let debugParse show p src =
       };
     PFail e => str_concat "fail " (showParseError e);
   };
-
-# printAll :: [String] -> IO Unit     prints each string on its own line (for main)
-letrec printAll lines =
-  match lines {
-    [] => outputLnIO "";
-    l :: rest => outputLnIO l `bindIO` (fn _ => printAll rest);
-  };
-
-# paren / rawBinOp: small helpers for showTypeAST and showAST below
-# paren :: String -> String         "x"  =>  "(x)"
-let paren s = str_join ["(", s, ")"];
 
 # rawBinOp :: BinOp -> String       OpAdd  =>  "OpAdd"   (constructor name, not "+")
 let rawBinOp op =
@@ -1203,6 +1189,7 @@ letrec showTypeAST t =
 
 # showTypeArg :: TypeExpr -> String
 # showTypeArg: showTypeAST, bracketed only when the type has parts inside it
+#   (the same rule as `arg` inside showTypeAST, for showAST to use)
 let showTypeArg t =
   match t {
     TyFun _ _ => paren (showTypeAST t);
@@ -1216,7 +1203,7 @@ let showTypeArg t =
 letrec showAST e =
   match e {
     ENum n => str_concat "ENum " (float_to_string n);
-    EStr s => str_join ["EStr \"", s, "\""];
+    EStr s => str_join ["EStr \"", escapeText s, "\""];
     EBool b => if b then "EBool true" else "EBool false";
     ENull => "ENull";
     EVar x => str_join ["EVar \"", x, "\""];

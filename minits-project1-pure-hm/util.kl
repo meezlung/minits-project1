@@ -250,18 +250,22 @@ let strIndexOf needle s =
 let strReverse s =
   str_join (listReverse (strChars s));
 
-# toUpperText, toLowerText :: String -> String     ASCII letters only
+# upperAlphabet, lowerAlphabet: used by toUpperText / toLowerText below.
 #   KLang has no code-point-to-character built-in, so letters are looked up
 #   in these alphabet strings by position.
+# upperAlphabet :: String
 let upperAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+# lowerAlphabet :: String
 let lowerAlphabet = "abcdefghijklmnopqrstuvwxyz";
 
+# toUpperText :: String -> String     ASCII letters only: toUpperText "aB1" => "AB1"
 let toUpperText s =
   str_join (listMap (fn c =>
     let o = str_ord c in
       if (o >= 97) && (o <= 122) then str_at upperAlphabet (o - 97) else c)
     (strChars s));
 
+# toLowerText :: String -> String     ASCII letters only: toLowerText "aB1" => "ab1"
 let toLowerText s =
   str_join (listMap (fn c =>
     let o = str_ord c in
@@ -279,10 +283,11 @@ let isDigitChar c =
 let isLetterChar c =
   let o = str_ord c in ((o >= 65) && (o <= 90)) || ((o >= 97) && (o <= 122));
 
-# isUpperChar, isLowerChar :: String -> Bool    ASCII A-Z / a-z
+# isUpperChar :: String -> Bool    ASCII A-Z
 let isUpperChar c =
   let o = str_ord c in (o >= 65) && (o <= 90);
 
+# isLowerChar :: String -> Bool    ASCII a-z
 let isLowerChar c =
   let o = str_ord c in (o >= 97) && (o <= 122);
 
@@ -347,8 +352,9 @@ let round x =
 let absFloat x =
   if x <. 0.0 then 0.0 -. x else x;
 
-# minFloat, maxFloat :: Float -> Float -> Float
+# minFloat :: Float -> Float -> Float     the smaller of the two
 let minFloat a b = if a <=. b then a else b;
+# maxFloat :: Float -> Float -> Float     the larger of the two
 let maxFloat a b = if a >=. b then a else b;
 
 # floatMod :: Float -> Float -> Float
