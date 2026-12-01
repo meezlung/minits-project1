@@ -11,6 +11,14 @@ type Test
 # Helpers
 # =====================================================================
 
+# Build long literal fixtures without relying on the MiniTS number parser.
+# repeatText :: Int -> String -> String
+let repeatText count text =
+  letrec go remaining acc =
+    if remaining <= 0 then str_join acc else go (remaining - 1) (text :: acc)
+  in
+    go count [];
+
 # globalValue :: String -> String -> Option Value   (run src, read a global)
 let globalValue src name =
   match run src {
@@ -18,30 +26,35 @@ let globalValue src name =
     Ok execution => getGlobal execution name;
   };
 
+# numIs :: String -> String -> Float -> Bool
 let numIs src name n =
   match globalValue src name {
     Some (VNum m) => m == n;
     _ => false;
   };
 
+# strIs :: String -> String -> String -> Bool
 let strIs src name s =
   match globalValue src name {
     Some (VStr t) => t == s;
     _ => false;
   };
 
+# boolIs :: String -> String -> Bool -> Bool
 let boolIs src name b =
   match globalValue src name {
     Some (VBool c) => c == b;
     _ => false;
   };
 
+# nullIs :: String -> String -> Bool
 let nullIs src name =
   match globalValue src name {
     Some VNull => true;
     _ => false;
   };
 
+# valueShows :: String -> String -> String -> Bool
 # valueShows: compare a global's displayed value (records, functions)
 let valueShows src name text =
   match globalValue src name {
@@ -49,6 +62,7 @@ let valueShows src name text =
     None => false;
   };
 
+# notGlobal :: String -> String -> Bool
 # notGlobal: the program runs, and `name` is not a top-level binding
 let notGlobal src name =
   match run src {
@@ -60,6 +74,7 @@ let notGlobal src name =
       };
   };
 
+# runsOk :: String -> Bool
 # runsOk: the whole pipeline succeeds
 let runsOk src =
   match run src {
@@ -67,6 +82,7 @@ let runsOk src =
     Err _ => false;
   };
 
+# globalsAre :: String -> String -> Bool
 # globalsAre: compare every global at once, e.g. "x = 7, a = false"
 let globalsAre src text =
   match run src {
@@ -76,24 +92,28 @@ let globalsAre src text =
 
 # --- parse-level helpers
 
+# parsesTo :: String -> String -> Bool
 let parsesTo src text =
   match parse src {
     Ok prog => showProgram prog == text;
     Err _ => false;
   };
 
+# exprParsesTo :: String -> String -> Bool
 let exprParsesTo src text =
   match parseExpr src {
     Ok e => showExpr e == text;
     Err _ => false;
   };
 
+# parseFails :: String -> Bool
 let parseFails src =
   match parse src {
     Ok _ => false;
     Err _ => true;
   };
 
+# parseFailsAt :: String -> Int -> Int -> Bool
 # parseFailsAt: rejected with the error reported at line:column
 let parseFailsAt src line col =
   match parse src {
@@ -101,6 +121,7 @@ let parseFailsAt src line col =
     Err (ParseError _ l c _) => (l == line) && (c == col);
   };
 
+# parseOk :: String -> Bool
 let parseOk src =
   match parse src {
     Ok _ => true;
@@ -109,6 +130,7 @@ let parseOk src =
 
 # --- type-level helpers
 
+# typeErrorKind :: TypeError -> String
 let typeErrorKind e =
   match e {
     UnboundVariable _ => "UnboundVariable";
@@ -128,6 +150,7 @@ let typeErrorKind e =
     MissingField _ _ => "MissingField";
   };
 
+# typeErrorIs :: String -> String -> Bool
 # typeErrorIs: run fails at the type-checking stage with this kind of error
 let typeErrorIs src kindName =
   match run src {
@@ -135,6 +158,7 @@ let typeErrorIs src kindName =
     _ => false;
   };
 
+# typeChecks :: String -> Bool
 let typeChecks src =
   match parse src {
     Err _ => false;
@@ -145,6 +169,7 @@ let typeChecks src =
       };
   };
 
+# globalTypeIs :: String -> String -> String -> Bool
 # globalTypeIs: the checker's type for a top-level name, in MiniTS syntax
 let globalTypeIs src name text =
   match parse src {
@@ -160,6 +185,7 @@ let globalTypeIs src name text =
       };
   };
 
+# typesEqual :: String -> String -> Bool
 # typesEqual: are the two annotations (as `let` annotations) the same type?
 let typesEqual a b =
   match parse (str_join ["let a: ", a, " = null; let b: ", b, " = null;"]) {
@@ -178,12 +204,14 @@ let typesEqual a b =
 
 # --- runtime-level helpers
 
+# divisionByZero :: String -> Bool
 let divisionByZero src =
   match run src {
     Err (RuntimeFailure DivisionByZero) => true;
     _ => false;
   };
 
+# execInvalid :: [Stmt] -> Bool
 # execInvalid: execute an AST directly (no type checking) and expect a
 # defensive InvalidRuntimeOperation error.
 let execInvalid stmts =
@@ -192,6 +220,7 @@ let execInvalid stmts =
     _ => false;
   };
 
+# num :: Float -> Expr
 let num n =
   ENum n;
 
@@ -199,6 +228,7 @@ let num n =
 # 1. Spec examples (Item 1c and Item 6a)
 # =====================================================================
 
+# specExamples :: [Test]
 let specExamples = [
   Test "1c factorial loop: n = 1, result = 120"
     (globalsAre
@@ -281,6 +311,7 @@ let specExamples = [
 # 2. Sample rejected programs (Item 6b), each run separately
 # =====================================================================
 
+# specRejected :: [Test]
 let specRejected = [
   Test "6b assigning a string to a number variable"
     (typeErrorIs "let x = 10;\nx = \"hello\";" "AssignmentMismatch"),
@@ -300,6 +331,7 @@ let specRejected = [
 # 3. Parser: text conventions, grammar, precedence
 # =====================================================================
 
+# parserTests :: [Test]
 let parserTests = [
   # --- whitespace and comments
   Test "empty program" (parsesTo "" ""),
@@ -314,6 +346,13 @@ let parserTests = [
     (strIs "let s = \"// not a comment\";" "s" "// not a comment"),
   Test "tabs, CR and LF all count as whitespace"
     (parsesTo "let\tx\r\n=\t1;\r\n" "(let x 1)"),
+
+  Test "CR ends a line comment"
+    (numIs "// comment\rlet x = 1;" "x" 1.0),
+  Test "CR-only line endings advance parse error positions"
+    (parseFailsAt "// comment\rlet x = @;" 2 9),
+  Test "CRLF advances the line number only once"
+    (parseFailsAt "// comment\r\nlet x = @;" 2 9),
 
   # --- keywords and identifiers
   Test "keyword-prefix identifier: letter" (parsesTo "let letter = 1;" "(let letter 1)"),
@@ -348,6 +387,26 @@ let parserTests = [
         ";"
       ])),
   Test "a large but finite number literal is accepted" (numIs "let big = 1000000000000000000000;" "big" 1000000000000000000000.0),
+
+  # --- numeric conversion regressions
+  Test "decimal literal is rounded once to the nearest Float"
+    (numIs "let x = 1.0000000000000003;" "x" 1.0000000000000002),
+  Test "halfway decimal rounds to the even Float"
+    (numIs "let x = 1.00000000000000011102230246251565404236316680908203125;" "x" 1.0),
+  Test "long finite decimal does not overflow during conversion"
+    (numIs (str_join ["let x = 1.", repeatText 310 "0", ";"]) "x" 1.0),
+  Test "finite subnormal decimal is preserved"
+    (numIs (str_join ["let x = 0.", repeatText 309 "0", "1;"]) "x" 1.0e-310),
+  Test "smallest subnormal rounds correctly"
+    (numIs (str_join ["let x = 0.", repeatText 323 "0", "5;"]) "x" 5.0e-324),
+  Test "decimal below the subnormal range rounds to zero"
+    (numIs (str_join ["let x = 0.", repeatText 400 "0", "1;"]) "x" 0.0),
+  Test "leading zeros do not make a finite literal overflow"
+    (numIs (str_join ["let x = ", repeatText 400 "0", "1.5;"]) "x" 1.5),
+  Test "large decimal can round to the largest finite Float"
+    (numIs (str_join ["let x = 17976931348623158", repeatText 292 "0", ";"]) "x" 1.7976931348623157e308),
+  Test "overflowing decimal is a parse error"
+    (parseFails (str_join ["let x = 17976931348623159", repeatText 292 "0", ";"])),
 
   # --- precedence and associativity
   Test "multiplication binds tighter than addition" (exprParsesTo "1 + 2 * 3" "(+ 1 (* 2 3))"),
@@ -435,6 +494,7 @@ let parserTests = [
 # 4. Type checker
 # =====================================================================
 
+# checkerTests :: [Test]
 let checkerTests = [
   # --- literals, variables, assignment
   Test "T-Number, T-String, T-Bool, T-Null"
@@ -530,6 +590,7 @@ let checkerTests = [
 # 5. Evaluation
 # =====================================================================
 
+# evalTests :: [Test]
 let evalTests = [
   # --- literals and operators
   Test "E-Number, E-String, E-Bool, E-Null"
@@ -621,7 +682,18 @@ let evalTests = [
 # 6. Defensive evaluation of unchecked ASTs (InvalidRuntimeOperation)
 # =====================================================================
 
+# defensiveTests :: [Test]
 let defensiveTests = [
+  Test "assignment rejects a missing store cell"
+    (match evalExpr (EAssign "x" (num 1.0)) (Env [[Pair "x" 99]]) emptyStore {
+       Err (InvalidRuntimeOperation _) => true;
+       _ => false;
+     }),
+  Test "missing assignment cell is checked before the right-hand side"
+    (match evalExpr (EAssign "x" (EBinary OpDiv (num 1.0) (num 0.0))) (Env [[Pair "x" 99]]) emptyStore {
+       Err (InvalidRuntimeOperation _) => true;
+       _ => false;
+     }),
   Test "unbound variable" (execInvalid [SExpr (EVar "nope")]),
   Test "assignment to an unbound variable" (execInvalid [SExpr (EAssign "nope" (num 1.0))]),
   Test "calling a non-function" (execInvalid [SExpr (ECall (num 1.0) [])]),
@@ -652,6 +724,7 @@ let defensiveTests = [
 # TWIST: else if
 # =====================================================================
 
+# twistTests :: [Test]
 let twistTests = [
   Test "else if parses as a nested if in the else block"
     (parsesTo "if (a) { x; } else if (b) { y; } else { z; }" "(if a {(expr x)} {(if b {(expr y)} {(expr z)})})"),
@@ -668,6 +741,7 @@ let twistTests = [
 # Running
 # =====================================================================
 
+# allTests :: [Test]
 let allTests =
   listAppend specExamples
     (listAppend specRejected
@@ -689,5 +763,6 @@ letrec report tests passed failed =
         outputLnIO (str_concat "FAIL  " label) `bindIO` (fn _ => report rest passed (failed + 1));
   };
 
+# main :: IO Unit
 let main =
   report allTests 0 0;

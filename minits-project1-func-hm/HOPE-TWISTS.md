@@ -16,7 +16,7 @@ Every recipe below was compiled and run with the real KLang 12.0.0 compiler. Ten
 | VS Code **KLang: Run Current File** / `klangb --run` | | **no**: the compiled program is over the bridge's 1 MiB message cap, so it prints nothing and exits with `Bridge messages must not exceed 1048576 UTF-8 bytes` |
 | The compiler itself, kept in this repo (`../tools/klang/klang-browser.py`, KLang 12.0.0; see `../tools/klang/README.md`) | `python -I ../tools/klang/klang-browser.py --run -d func-hm tests.kl` | yes, about 40 s |
 
-The output is one `PASS`/`FAIL` line per test, then a summary like `242 passed, 0 failed, 242 total`. Each twist folder has more tests (247 to 252).
+The output is one `PASS`/`FAIL` line per test, then a summary like `256 passed, 0 failed, 256 total`. Each twist folder has more tests (261 to 267).
 
 **Tip for the exam:** when you add a twist, add 4 to 8 tests for it (section 4 has a template) and rerun. A twist that breaks an old test usually broke the parser, for example by making a word reserved or by changing what an operator character can be followed by.
 
@@ -29,21 +29,21 @@ Pipeline: `run src` (`minits.kl:14`) = **parse** → **checkProgram** → **exec
 | Stage | File | What to look at |
 |---|---|---|
 | AST | `syntax.kl` | `type BinOp` :31, `type Expr` :37, `type Stmt` :54, printers `binOpText` :75, `showExpr` :135, `showStmt` :169 |
-| Parser combinators | `parser.kl` | `bindP` :105, `orP` :131 (backtracks), `choiceP` :143, `manyP` :164, `optionP` :172, `sepByP` :180, `chainl1` :185, `notFollowedByP` :193 |
-| Tokens | `parser.kl` | `wsP` :282 (whitespace + comments), `symbolP` :296, `operatorP` :302 (longest-match rules), `reservedWords` :315, `keywordP` :328, `identifierP` :335 |
-| Literals | `parser.kl` | `numberRawP` :363, `escapeChar` :385, `stringBody` :395 |
-| Types (syntax) | `parser.kl` | `primitiveTypeP` :439, `functionTypeP` :453, `recordTypeP` :466 |
-| Expressions, by precedence (loosest at the bottom) | `parser.kl` | `primaryP` :533 → `postfixP` :570 → `unaryP` :576 → `multiplicationP` :590 → `additionP` :594 → `comparisonP` :598 → `equalityP` :603 → `logicalAndP` :607 → `logicalOrP` :611 → `assignmentP` :617 |
-| Statements | `parser.kl` | `blockP` :651, `letStmtP` :657, `ifStmtP` :666, `whileStmtP` :681, `exprStmtP` :689, **`statementP` :694** (list of alternatives) |
+| Parser combinators | `parser.kl` | `bindP` :108, `orP` :134 (backtracks), `choiceP` :146, `manyP` :167, `optionP` :175, `sepByP` :183, `chainl1` :188, `notFollowedByP` :196 |
+| Tokens | `parser.kl` | `wsP` :285 (whitespace + comments), `symbolP` :299, `operatorP` :305 (longest-match rules), `reservedWords` :318, `keywordP` :331, `identifierP` :338 |
+| Literals | `parser.kl` | `numberRawP` :378, `escapeChar` :406, `stringBody` :416 |
+| Types (syntax) | `parser.kl` | `primitiveTypeP` :460, `functionTypeP` :474, `recordTypeP` :487 |
+| Expressions, by precedence (loosest at the bottom) | `parser.kl` | `primaryP` :554 → `postfixP` :591 → `unaryP` :597 → `multiplicationP` :611 → `additionP` :615 → `comparisonP` :619 → `equalityP` :624 → `logicalAndP` :628 → `logicalOrP` :632 → `assignmentP` :638 |
+| Statements | `parser.kl` | `blockP` :672, `letStmtP` :678, `ifStmtP` :687, `whileStmtP` :702, `exprStmtP` :710, **`statementP` :715** (list of alternatives) |
 | Types (semantic) | `checker.kl` | `type Type` :9, **`type TypeError` :18**, `showTypeError` :179, `typeEq` :106, `resolveType` :211 |
 | Operator typing | `checker.kl` | **`binaryResultType` :290** (one line per operator) |
 | Expression typing | `checker.kl` | `checkExpr` :328 (`EAssign` :376, `EUnary` :387, `EBinary` :398, `EFun` :409, `ECall` :436, `EField` :454, `ERecord` :469) |
 | Statement typing | `checker.kl` | `checkStmt` :496 (`SLet` :510, `SBlock` :537, `SIf` :544, `SWhile` :559) |
 | Values / store | `eval.kl` | `type Value` :11, `type RuntimeError` :33, `allocate` :94, `storeSet` :112 |
 | Operators at runtime | `eval.kl` | `delta1` :165 (unary), **`delta2` :189** (strict binary) |
-| Expression eval | `eval.kl` | `evalExpr` :257 (`EAssign` :292, `EBinary` :313 with `&&`/`||` short-circuit, `ECall` :379) |
-| Statement eval | `eval.kl` | `execStmt` :438 (`SLet` :453, `SBlock` :473, `SIf` :480, `SWhile` :496), `execProgram` :529 |
-| Tests | `tests.kl` | `typeErrorKind` :112, `defensiveTests` :625, `# Running` :653, `allTests` :656 |
+| Expression eval | `eval.kl` | `evalExpr` :257 (`EAssign` :293, `EBinary` :318 with `&&`/`||` short-circuit, `ECall` :384) |
+| Statement eval | `eval.kl` | `execStmt` :443 (`SLet` :458, `SBlock` :478, `SIf` :485, `SWhile` :501), `execProgram` :534 |
+| Tests | `tests.kl` | `typeErrorKind` :119, `defensiveTests` :659, `# Running` :697, `allTests` :700 |
 
 ### Four ideas the whole design rests on
 
@@ -58,14 +58,14 @@ Pipeline: `run src` (`minits.kl:14`) = **parse** → **checkProgram** → **exec
 
 - **A recursive top-level function needs `letrec`.** Plain top-level `let` cannot refer to itself ("unbound name"). A local helper with parameters (`let go x = ... in`) may recurse with plain `let`.
 - **The unit value is `unit`.**
-- Output is direct: `output`, `outputLn`. Tests end with `report allTests 0 0;` (`tests.kl:683`).
+- Output is direct: `output`, `outputLn`. Tests end with `report allTests 0 0;` (`tests.kl:727`).
 - Code in the reference folders (`../minits-hope-twists/func-hm/*`) is written in this dialect and can be pasted as-is.
 
 Common to all three dialects (KLang 12.0.0):
 
 - **Float vs Int operators.** MiniTS numbers are `Float`, so use `+. -. *. /.` and `<. <=. >. >=.`. Plain `+ - * / < <= > >=` are **Int-only** (offsets, lengths, `str_ord`). Getting this wrong was the real compiler error in this project: `x < y` in `delta2` and `x < 0.0` in `floatToText`. `==` and `!=` work on any type.
 - **`Option` is built in** (`None | Some a`). Do not declare it, or you get a "duplicate type declaration" error. `Result` and `Pair` are ours, in `util.kl`.
-- **`&&` / `||` in KLang evaluate both sides.** Never write `ok && recursiveCall ...` expecting a short-circuit. Use `if ... then ... else false`. MiniTS's own `&&`/`||` do short-circuit; that is done explicitly in `eval.kl:313`.
+- **`&&` / `||` in KLang evaluate both sides.** Never write `ok && recursiveCall ...` expecting a short-circuit. Use `if ... then ... else false`. MiniTS's own `&&`/`||` do short-circuit; that is done explicitly in `eval.kl:318`.
 - Useful built-ins: `str_len`, `str_at s i`, `str_slice s from to` (it errors if out of range), `str_concat`, `str_join [..]`, `str_ord`, `str_compare a b` (-1/0/1), `int_to_float`, `float_to_int` (truncates toward 0), `float_to_string`, `int_to_string`.
 - Patterns can be nested: `Err (LoopBreak st) => ...`, `Some (VNum n) => ...`, `VBool true => ...`.
 
@@ -79,11 +79,11 @@ Ask: **is it new syntax only (sugar), a new operator, a new expression, or a new
 |---|---|---|---|---|---|
 | Sugar (else-if, for, do-while, `+=`) | – | ✔ build existing AST | – | – | ✔ |
 | New binary operator (`%`) | `BinOp` + `binOpText` | one `binOpP` at the right precedence level | one line in `binaryResultType` | one line in `delta2` | ✔ |
-| New unary operator | `UnOp` + `unOpText` | `unaryP` :576 | `EUnary` case :387 | `delta1` :165 | ✔ |
+| New unary operator | `UnOp` + `unOpText` | `unaryP` :597 | `EUnary` case :387 | `delta1` :165 | ✔ |
 | New expression (`?:`) | `Expr` + `showExpr` | new level, or new `primaryP` alternative | new `checkExpr` case (+ maybe a new `TypeError`) | new `evalExpr` case | ✔ |
-| New statement (`const`, `break`) | `Stmt` + `showStmt` | new `xxxStmtP` + add it to `statementP` :694 | new `checkStmt` case | new `execStmt` case | ✔ |
-| New keyword | – | add to `reservedWords` :315, parse with `keywordP` | | | test that `let kw = 1;` fails and `let kwx = 1;` passes |
-| New `TypeError` | | | add a constructor :18–33 + a line in `showTypeError` :179 | | **add it to `typeErrorKind` :112**, or tests.kl will not compile (non-exhaustive match) |
+| New statement (`const`, `break`) | `Stmt` + `showStmt` | new `xxxStmtP` + add it to `statementP` :715 | new `checkStmt` case | new `execStmt` case | ✔ |
+| New keyword | – | add to `reservedWords` :318, parse with `keywordP` | | | test that `let kw = 1;` fails and `let kwx = 1;` passes |
+| New `TypeError` | | | add a constructor :18–33 + a line in `showTypeError` :179 | | **add it to `typeErrorKind` :119**, or tests.kl will not compile (non-exhaustive match) |
 | New `RuntimeError` | | | | constructor :33 + `showRuntimeError` :151 | |
 
 **Watch out:** adding a constructor to `Expr`/`Stmt`/`BinOp`/`TypeError` makes every `match` on that type non-exhaustive. In func-hm that is a **compile error** that names the file, line and missing case (`non-exhaustive match; missing case: X`). Fix each place it names: usually the printer in `syntax.kl`, `showTypeError`, and `typeErrorKind` in tests.
@@ -101,7 +101,7 @@ Each recipe lists **file:line → what to do**, then the code, then tests. The c
      = OpAdd | OpSub | OpMul | OpDiv | OpMod
    ```
 2. `syntax.kl:80`, in `binOpText`, after `OpDiv => "/";`, add `    OpMod => "%";`
-3. `parser.kl:591`, in `multiplicationP`, replace the `orP` with a `choiceP`:
+3. `parser.kl:612`, in `multiplicationP`, replace the `orP` with a `choiceP`:
    ```
      chainl1 (unaryP expr) (choiceP [binOpP "*" OpMul, binOpP "/" OpDiv, binOpP "%" OpMod]);
    ```
@@ -119,15 +119,15 @@ Each recipe lists **file:line → what to do**, then the code, then tests. The c
 Tests: `17 % 5` → 2, `-7 % 3` → -1, `5.5 % 2` → 1.5, `1 % 0` → DivisionByZero, `"x" % 2` → InvalidOperands, and `a % b % c` parses as `(% (% a b) c)`.
 
 **Variations:**
-- A different operator at the *addition* level: edit `additionP` :594 instead.
+- A different operator at the *addition* level: edit `additionP` :615 instead.
 - An operator at a *new* precedence level, for example `**`, tighter than `*`: write `powerP expr` between `unaryP` and `multiplicationP` and make `multiplicationP` call it.
   - **Right-associative**: `` letrec powerP expr = unaryP expr `bindP` (fn l => orP (operatorP "**" `bindP` (fn _ => mapP (fn r => EBinary OpPow l r) (powerP expr))) (pureP l)); ``
-  - Also add `"*"` to the `forbidden` rules in `operatorP` :302 (`else if text == "*" then ["*"]`), so that `*` never matches the start of `**`.
+  - Also add `"*"` to the `forbidden` rules in `operatorP` :305 (`else if text == "*" then ["*"]`), so that `*` never matches the start of `**`.
   - KLang has no `pow` built-in. Compute it by repeated multiplication for whole-number exponents.
 
 ### B. `else if` — `elseif/` (sugar, parser only)
 
-`parser.kl:666–678`, `ifStmtP`. The function must call itself, so in HM dialects change `let ifStmtP` to `letrec ifStmtP`. Then replace the last line, `` (optionP (keywordP "else" `thenP` (blockP stmt)))))))); ``, with:
+`parser.kl:687–699`, `ifStmtP`. The function must call itself, so in HM dialects change `let ifStmtP` to `letrec ifStmtP`. Then replace the last line, `` (optionP (keywordP "else" `thenP` (blockP stmt)))))))); ``, with:
 ```
               (optionP
                 (keywordP "else" `thenP`
@@ -137,7 +137,7 @@ Tests: `17 % 5` → 2, `-7 % 3` → -1, `5.5 % 2` → 1.5, `1 % 0` → DivisionB
 ```
 `else if (b) {..}` becomes `else { if (b) {..} }`.
 
-In `tests.kl:425`, **delete** the old test `"else if is not part of the grammar"` (it would now fail). Then add: `if (a) {} else if (b) {}` parses to `(if a {} {(if b {} {})})`, a chain picks the middle branch, `if (true) {} else if (1) {}` → NonBooleanCondition.
+In `tests.kl:459`, **delete** the old test `"else if is not part of the grammar"` (it would now fail). Then add: `if (a) {} else if (b) {}` parses to `(if a {} {(if b {} {})})`, a chain picks the middle branch, `if (true) {} else if (1) {}` → NonBooleanCondition.
 
 ### C. Conditional expression `c ? a : b` — `ternary/`
 
@@ -147,7 +147,7 @@ Precedence: looser than `||`, tighter than `=`. Right-associative.
    ```
        ECond c a b => str_join ["(? ", showExpr c, " ", showExpr a, " ", showExpr b, ")"];
    ```
-2. `parser.kl:614`, just above `assignmentP`, add:
+2. `parser.kl:635`, just above `assignmentP`, add:
    ```
    letrec conditionalP expr =
      logicalOrP expr `bindP` (fn c =>
@@ -158,7 +158,7 @@ Precedence: looser than `||`, tighter than `=`. Right-associative.
                (mapP (fn b => ECond c a b) (conditionalP expr)))))
          (pureP c));
    ```
-   Then at `parser.kl:621` change `(logicalOrP expr);` to `(conditionalP expr);`.
+   Then at `parser.kl:642` change `(logicalOrP expr);` to `(conditionalP expr);`.
 3. `checker.kl:33`: change `| MissingField String Type;` to `| MissingField String Type` and add `  | BranchMismatch Type Type;`. In `showTypeError` add:
    `    BranchMismatch a b => str_join ["conditional branches have different types ", showType a, " and ", showType b];`
 4. `checker.kl`, in `checkExpr`, after the `EField` case (:454–466), add:
@@ -181,7 +181,7 @@ Precedence: looser than `||`, tighter than `=`. Right-associative.
              };
          };
    ```
-5. `eval.kl`, in `evalExpr`, before the `ERecord` case (:415). This evaluates **only** the chosen branch:
+5. `eval.kl`, in `evalExpr`, before the `ERecord` case (:420). This evaluates **only** the chosen branch:
    ```
        ECond c a b =>
          match evalExpr c env store {
@@ -194,16 +194,16 @@ Precedence: looser than `||`, tighter than `=`. Right-associative.
              };
          };
    ```
-6. `tests.kl:128`, in `typeErrorKind`, add `    BranchMismatch _ _ => "BranchMismatch";`
+6. `tests.kl:135`, in `typeErrorKind`, add `    BranchMismatch _ _ => "BranchMismatch";`
 
 ### D. Compound assignment `+= -= *= /=` — `compound/` (sugar)
 
-1. `parser.kl:304`, in `operatorP`'s `forbidden` list, add a line so that `+` `-` `*` `/` never match the start of `+=` and friends:
+1. `parser.kl:307`, in `operatorP`'s `forbidden` list, add a line so that `+` `-` `*` `/` never match the start of `+=` and friends:
    ```
        else if (text == "+") || (text == "-") || (text == "*") || (text == "/") then ["="]
    ```
    (Put it after the `text == "="` line, before the final `else []`.)
-2. `parser.kl:614`, above `assignmentP`, add:
+2. `parser.kl:635`, above `assignmentP`, add:
    ```
    let compoundOpP =
      choiceP [
@@ -214,7 +214,7 @@ Precedence: looser than `||`, tighter than `=`. Right-associative.
        mapP (fn _ => None) (operatorP "=")
      ];
    ```
-3. `parser.kl:620`, in `assignmentP`, replace `` operatorP "=" `thenP` (mapP (fn rhs => EAssign name rhs) expr))) `` with:
+3. `parser.kl:641`, in `assignmentP`, replace `` operatorP "=" `thenP` (mapP (fn rhs => EAssign name rhs) expr))) `` with:
    ```
          compoundOpP `bindP` (fn opOpt =>
            mapP
@@ -232,7 +232,7 @@ Precedence: looser than `||`, tighter than `=`. Right-associative.
 This one changes the type environment, so it is the largest twist.
 
 1. `syntax.kl:55`: add `  | SConst String (Option TypeExpr) Expr`, and in `showStmt` print it like `SLet` but with `"(const "`.
-2. `parser.kl:316`: add `"const"` to `reservedWords`. Above `statementP`, add a copy of `letStmtP` named `constStmtP` that uses `keywordP "const"` and builds `SConst`. Add `constStmtP,` to `statementP`.
+2. `parser.kl:319`: add `"const"` to `reservedWords`. Above `statementP`, add a copy of `letStmtP` named `constStmtP` that uses `keywordP "const"` and builds `SConst`. Add `constStmtP,` to `statementP`.
 3. `checker.kl`:
    - `:33` add `| AssignToConst String` (+ `showTypeError` line).
    - `:38–39`: each binding becomes `Pair name (Pair type isConst)`: `TypeEnv [[Pair String (Pair Type Bool)]]`.
@@ -241,14 +241,14 @@ This one changes the type environment, so it is the largest twist.
    - `:376` `EAssign`: after `Some t =>`, insert `if isConstVar env x then Err (AssignToConst x) else`.
    - Add an `SConst` case to `checkStmt`, a copy of `SLet` that calls `bindConst`.
 4. `eval.kl`, `execStmt`: `SConst x ann init => execStmt (SLet x ann init) env store;`. At runtime a const behaves exactly like a let.
-5. `tests.kl:128`: add `AssignToConst _ => "AssignToConst";` to `typeErrorKind`.
+5. `tests.kl:135`: add `AssignToConst _ => "AssignToConst";` to `typeErrorKind`.
 
 Copy the exact code from `../minits-hope-twists/func-hm/const/checker.kl` lines 38–94.
 
 ### F. `for (init; cond; update) { body }` — `forloop/` (sugar)
 
-1. `parser.kl:316`: add `"for"` to `reservedWords`.
-2. `parser.kl:688`, just above `exprStmtP`:
+1. `parser.kl:319`: add `"for"` to `reservedWords`.
+2. `parser.kl:709`, just above `exprStmtP`:
    ```
    let forStmtP stmt =
      keywordP "for" `thenP`
@@ -262,14 +262,14 @@ Copy the exact code from `../minits-hope-twists/func-hm/const/checker.kl` lines 
                      (fn body => SBlock [init, SWhile cond (SBlock [body, SExpr update])])
                      (blockP stmt))))))));
    ```
-3. `parser.kl:698`: add `    forStmtP stmt,` to `statementP`.
+3. `parser.kl:719`: add `    forStmtP stmt,` to `statementP`.
 
 The outer `SBlock` keeps `i` out of the enclosing scope. `continue` (recipe J) would skip the update in this desugaring. If both twists are asked for, run the update in the loop instead of inside the body.
 
 ### G. `do { body } while (cond);` — `dowhile/` (sugar)
 
-1. `parser.kl:316`: add `"do"` to `reservedWords`.
-2. `parser.kl:688`, above `exprStmtP`:
+1. `parser.kl:319`: add `"do"` to `reservedWords`.
+2. `parser.kl:709`, above `exprStmtP`:
    ```
    let doWhileStmtP stmt =
      keywordP "do" `thenP`
@@ -281,13 +281,13 @@ The outer `SBlock` keeps `i` out of the enclosing scope. `continue` (recipe J) w
                  (symbolP ";" `thenP`
                    (pureP (SBlock [body, SWhile cond body]))))))));
    ```
-3. `parser.kl:698`: add `    doWhileStmtP stmt,` after `whileStmtP stmt,`.
+3. `parser.kl:719`: add `    doWhileStmtP stmt,` after `whileStmtP stmt,`.
 
 The body runs once, then the loop behaves like `while`.
 
 ### H. Block comments `/* ... */` — `blockcomment/` (parser only)
 
-1. `parser.kl:281`, just above `wsP`:
+1. `parser.kl:284`, just above `wsP`:
    ```
    letrec skipBlockComment start inp =
      match inp {
@@ -307,7 +307,7 @@ The body runs once, then the loop behaves like `while`.
          POk _ rest _ => skipBlockComment inp rest;
        });
    ```
-2. `parser.kl:289`, in `wsP`: change `lineCommentP)));` to `(orP lineCommentP blockCommentP))));`.
+2. `parser.kl:292`, in `wsP`: change `lineCommentP)));` to `(orP lineCommentP blockCommentP))));`.
 
 `advanceInput` keeps line/column correct across newlines inside the comment.
 
@@ -329,19 +329,19 @@ The body runs once, then the loop behaves like `while`.
        OpGt => ordering what a b (fn x y => x >. y) (fn c => c > 0);
        OpGe => ordering what a b (fn x y => x >=. y) (fn c => c >= 0);
    ```
-4. `tests.kl:459`: **delete** the old test `"T-Compare rejects strings"`.
+4. `tests.kl:493`: **delete** the old test `"T-Compare rejects strings"`.
 
 ### J. `break;` and `continue;` — `breakcontinue/`
 
 The idea: `break` returns an `Err` *signal* that carries the current store. Blocks, ifs, and sequences already pass `Err` up unchanged, so the signal travels until a `while` catches it. The checker uses a marker binding to know it is inside a loop.
 
 1. `syntax.kl:59`: `| SWhile Expr Stmt` (drop the `;`), then add `  | SBreak` and `  | SContinue;`. In `showStmt` :179 add `SBreak => "(break)";` and `SContinue => "(continue)";`.
-2. `parser.kl:316`: add `"break", "continue"` to `reservedWords`. Above `exprStmtP`:
+2. `parser.kl:319`: add `"break", "continue"` to `reservedWords`. Above `exprStmtP`:
    ```
    let breakStmtP = keywordP "break" `thenP` (symbolP ";" `thenP` (pureP SBreak));
    let continueStmtP = keywordP "continue" `thenP` (symbolP ";" `thenP` (pureP SContinue));
    ```
-   Add `breakStmtP,` and `continueStmtP,` to `statementP` :694.
+   Add `breakStmtP,` and `continueStmtP,` to `statementP` :715.
 3. `checker.kl:33`: add `| OutsideLoop String` (+ `showTypeError`: `OutsideLoop what => str_join [what, " can only appear inside a loop"];`).
    - `:563` (in `SWhile`): change `checkStmt body env` to `checkStmt body (bindLocal (pushScope env) "%loop" TNull)`. `%loop` can never be a MiniTS name, so there are no clashes.
    - Add these cases to `checkStmt`:
@@ -352,22 +352,22 @@ The idea: `break` returns an `Err` *signal* that carries the current store. Bloc
          match lookupType env "%loop" { Some _ => Ok env; None => Err (OutsideLoop "continue"); };
    ```
 4. `eval.kl:35`: `| InvalidRuntimeOperation String` (drop the `;`), then `  | LoopBreak Store` and `  | LoopContinue Store;`. Add both to `showRuntimeError` :151.
-   - `eval.kl:505–508` (`SWhile`'s `loop`): put two cases **before** `Err err => Err err;`:
+   - `eval.kl:510–513` (`SWhile`'s `loop`): put two cases **before** `Err err => Err err;`:
    ```
                         Err (LoopBreak st2) => Ok (Pair env st2);
                         Err (LoopContinue st2) => loop st2;
    ```
-   - After `loop store;` (:514), add cases to `execStmt`:
+   - After `loop store;` (:519), add cases to `execStmt`:
    ```
        SBreak => Err (LoopBreak store);
        SContinue => Err (LoopContinue store);
    ```
-   - `eval.kl:532`, in `execProgram`, turn a stray signal into a defensive error before `Err err => Err err;`:
+   - `eval.kl:537`, in `execProgram`, turn a stray signal into a defensive error before `Err err => Err err;`:
    ```
            Err (LoopBreak _) => Err (InvalidRuntimeOperation "break outside a loop");
            Err (LoopContinue _) => Err (InvalidRuntimeOperation "continue outside a loop");
    ```
-5. `tests.kl:128`: add `OutsideLoop _ => "OutsideLoop";` to `typeErrorKind`.
+5. `tests.kl:135`: add `OutsideLoop _ => "OutsideLoop";` to `typeErrorKind`.
 
 ### Test template (copy into `tests.kl` above `# Running`, line 652)
 
@@ -382,7 +382,7 @@ let twistTests = [
   Test "keyword reserved"  (parseFails "let kw = 1;" && parseOk "let kwx = 1;")
 ];
 ```
-Then at `tests.kl:661` change `(listAppend evalTests defensiveTests))));` to `(listAppend evalTests (listAppend defensiveTests twistTests)))));`.
+Then at `tests.kl:705` change `(listAppend evalTests defensiveTests))));` to `(listAppend evalTests (listAppend defensiveTests twistTests)))));`.
 
 ---
 
@@ -390,11 +390,11 @@ Then at `tests.kl:661` change `(listAppend evalTests defensiveTests))));` to `(l
 
 These follow the same patterns but were not compiled. Use them as a starting point and test them.
 
-- **New escape** (`\0`, `\'`): add a branch in `escapeChar` `parser.kl:385`. Also add it to `escapeText` `syntax.kl:92` if it must print back.
-- **New primitive type** (`undefined`): `TyUndefined` in `syntax.kl:16`, `primitiveTypeP` :439, `reservedWords` :315, `TUndefined` in `checker.kl:9` (+ `typeEq`, `isPrimitive`, `showType`, `resolveType`), `VUndefined` in `eval.kl:11` (+ `primitiveEquals`, `showValue`), and a literal in `primaryP` :533.
-- **`!=`/`==` as synonyms** of `!==`/`===`: in `equalityP` :603 add `binOpP "==" OpEq` *after* `"==="`. In `operatorP` give `"=="` the forbidden `["="]`, and remove the test `"== is not a MiniTS operator"`.
-- **`&&` without short-circuit**: in `eval.kl:316` make `OpAnd`/`OpOr` evaluate both sides like the `_ =>` branch, then combine them.
+- **New escape** (`\0`, `\'`): add a branch in `escapeChar` `parser.kl:406`. Also add it to `escapeText` `syntax.kl:92` if it must print back.
+- **New primitive type** (`undefined`): `TyUndefined` in `syntax.kl:16`, `primitiveTypeP` :460, `reservedWords` :318, `TUndefined` in `checker.kl:9` (+ `typeEq`, `isPrimitive`, `showType`, `resolveType`), `VUndefined` in `eval.kl:11` (+ `primitiveEquals`, `showValue`), and a literal in `primaryP` :554.
+- **`!=`/`==` as synonyms** of `!==`/`===`: in `equalityP` :624 add `binOpP "==" OpEq` *after* `"==="`. In `operatorP` give `"=="` the forbidden `["="]`, and remove the test `"== is not a MiniTS operator"`.
+- **`&&` without short-circuit**: in `eval.kl:321` make `OpAnd`/`OpOr` evaluate both sides like the `_ =>` branch, then combine them.
 - **`let` without an initializer** (defaults to `null`): in `letStmtP`, make `"=" Expr` optional and default to `ENull`. Remove the test `"let requires an initializer"`.
-- **Unary `+`**: in `unaryP` :576 add `mapP (fn _ => OpPlus) (operatorP "+")` (+ `UnOp`, `unOpText`, `EUnary` case, `delta1`).
+- **Unary `+`**: in `unaryP` :597 add `mapP (fn _ => OpPlus) (operatorP "+")` (+ `UnOp`, `unOpText`, `EUnary` case, `delta1`).
 - **Count loop iterations / output log**: add a field to `Store`, for example `Store next cells log` or a counter. Most functions only pattern-match `Store next cells`, so update `allocate`, `storeGet`, `storeSet`, `storeSize`, and `emptyStore`.
-- **Tests runner (func-hm):** `report` is at `tests.kl:665` and the program ends with `report allTests 0 0;` at `tests.kl:683`. When any test fails, it exits with status 1.
+- **Tests runner (func-hm):** `report` is at `tests.kl:709` and the program ends with `report allTests 0 0;` at `tests.kl:727`. When any test fails, it exits with status 1.
