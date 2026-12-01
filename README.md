@@ -13,6 +13,7 @@ This repo holds our MiniTS interpreter written in KLang, plus what we need for t
 | [`minits-project1-pure-hm/`](minits-project1-pure-hm/) | **The interpreter we submit.** `util` → `syntax` → `parser` → `checker` → `eval` → `minits` → `tests` (each `.kl` includes the one before it) | always |
 | [`minits-project1-pure-hm/READING-GUIDE.md`](minits-project1-pure-hm/READING-GUIDE.md) | How to read the code: follows `let x = 1 + 2;` through all three stages | first, before the HOPE |
 | [`minits-project1-pure-hm/HOPE-TWISTS.md`](minits-project1-pure-hm/HOPE-TWISTS.md) | The playbook: KLang gotchas, a checklist for any twist, and recipes A–J with `file:line` edit points | during the HOPE |
+| [`minits-project1-pure-hm/MORE-TWISTS.md`](minits-project1-pure-hm/MORE-TWISTS.md) | Recipes K–R: `**`, `++`/`--`, `.length`, `typeof`, `==`/`!=`, `var`, `unless`/`until`, `repeat` (steps only, not compiled) | if the twist is not one of A–J |
 | [`minits-project1-pure-hm/debug.kl`](minits-project1-pure-hm/debug.kl) | Scratch file: print the parse tree, types, or Env/Store for any snippet (about 10 s) | while making an edit |
 | [`minits-hope-twists/`](minits-hope-twists/README.md) | Ten twists × three dialects, each a complete, tested copy of the interpreter with one twist added (edits marked `# TWIST`) | to check your edit against a working version |
 | [`minits-project1-func-hm/`](minits-project1-func-hm/), [`minits-project1-func-dynamic/`](minits-project1-func-dynamic/) | The same interpreter in the other two dialects, each with its own `HOPE-TWISTS.md` | only if we switch dialects |
@@ -53,7 +54,7 @@ Do not use **KLang: Run Current File** or `klangb --run` for `tests.kl`. The com
 ## 4. During the HOPE
 
 1. **Classify the twist** with the table in `HOPE-TWISTS.md` section 3: is it sugar, a new operator, a new expression, or a new statement? That tells you which files to touch.
-2. **If it is one of A–J**, follow that recipe. If not, use the closest one and section 5 ("Smaller twists").
+2. **If it is one of A–J**, follow that recipe. If it is one of K–R, follow `MORE-TWISTS.md`. Otherwise use the closest one and section 5 ("Smaller twists").
 3. **Edit in pipeline order:** `syntax.kl` (AST) → `parser.kl` → `checker.kl` → `eval.kl` → `tests.kl`. The compiler reports every `match` that misses your new constructor (`non-exhaustive match; missing case: X`). Fix each place it names.
 4. **Check the parse first, in `debug.kl`** (about 10 s): `debugParse showAST exprP "..."` or `debugParse showStmt stmtP "..."`. Then `debugCheck` for types, and `traceEval` / `debugRun` for running.
 5. **Add 4–8 tests** using the template at the end of `HOPE-TWISTS.md` section 4, then run the full suite. A failing test prints `expected:` and `got:` under its name.

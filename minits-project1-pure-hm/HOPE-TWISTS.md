@@ -432,6 +432,8 @@ Each test holds a **`Check`**, not a `Bool`, so a FAIL prints what was expected 
 
 ## 5. Smaller twists (sketches, not run)
 
+Eight more step-by-step recipes (K–R: `**`, `++`/`--`, `.length`, `typeof`, `==`/`!=`, `var`, `unless`/`until`, `repeat`) are in [`MORE-TWISTS.md`](MORE-TWISTS.md).
+
 These follow the same patterns but were not compiled. Use them as a starting point and test them.
 
 - **New escape** (`\0`, `\'`): add a branch in `escapeChar` `parser.kl:664`. Also add it to `escapeText` `syntax.kl:92` if it must print back.
