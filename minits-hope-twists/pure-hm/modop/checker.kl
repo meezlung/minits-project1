@@ -49,6 +49,7 @@ type TypeError
 type TypeEnv
   = TypeEnv [[Pair String Type]];
 
+# emptyTypeEnv :: TypeEnv
 # emptyTypeEnv: Γ0, one empty global scope
 let emptyTypeEnv =
   TypeEnv [[]];
@@ -308,6 +309,7 @@ letrec resolveTypeList tes =
 # Expressions:  checkExpr : Expr -> TypeEnv -> Result Type TypeError
 # =====================================================================
 
+# binaryResultType :: BinOp -> Type -> Type -> Result Type TypeError
 # binaryResultType op l r : the type of  l op r,  given both operand types.
 #   One line per operator; this is where T-Arith, T-Concat, T-Compare,
 #   T-Eq and T-Logic live. A new operator twist adds one line here.

@@ -50,6 +50,7 @@ type TypeError
 type TypeEnv
   = TypeEnv [[Pair String (Pair Type Bool)]];
 
+# emptyTypeEnv :: TypeEnv
 # emptyTypeEnv: Γ0, one empty global scope
 let emptyTypeEnv =
   TypeEnv [[]];
@@ -63,6 +64,7 @@ let pushScope env =
   };
 
 # bindLocal :: TypeEnv -> String -> Type -> TypeEnv      Γ[x ↦ τ]
+# bindWith :: Bool -> TypeEnv -> String -> Type -> TypeEnv
 let bindWith isConst env name t =
   match env {
     TypeEnv [] => TypeEnv [[Pair name (Pair t isConst)]];
@@ -75,16 +77,19 @@ let bindWith isConst env name t =
 let bindLocal env name t =
   bindWith false env name t;
 
+# bindConst :: TypeEnv -> String -> Type -> TypeEnv
 let bindConst env name t =
   bindWith true env name t;
 
 # scopeLookup :: String -> [Pair String Type] -> Option Type
+# scopeEntry :: a -> [Pair a b] -> Option b
 letrec scopeEntry name scope =
   match scope {
     [] => None;
     Pair n entry :: rest => if n == name then Some entry else scopeEntry name rest;
   };
 
+# scopeLookup :: a -> [Pair a (Pair b c)] -> Option b
 let scopeLookup name scope =
   match scopeEntry name scope {
     None => None;
@@ -339,6 +344,7 @@ letrec resolveTypeList tes =
 # Expressions:  checkExpr : Expr -> TypeEnv -> Result Type TypeError
 # =====================================================================
 
+# binaryResultType :: BinOp -> Type -> Type -> Result Type TypeError
 # binaryResultType op l r : the type of  l op r,  given both operand types.
 #   One line per operator; this is where T-Arith, T-Concat, T-Compare,
 #   T-Eq and T-Logic live. A new operator twist adds one line here.

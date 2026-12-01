@@ -90,6 +90,7 @@ let errorAt inp msg =
     Input _ _ off line col => ParseError off line col msg;
   };
 
+# noError :: ParseError
 # noError: placeholder "furthest error" that loses to every real error.
 let noError =
   ParseError (0 - 1) 0 0 "";
@@ -117,8 +118,11 @@ let showParseError e =
 let advanceInput inp c =
   match inp {
     Input src len off line col =>
-      if c == "\n" then
+      if c == "\r" then
         Input src len (off + 1) (line + 1) 1
+      else if c == "\n" then
+        let followsCR = if off > 0 then str_at src (off - 1) == "\r" else false in
+        Input src len (off + 1) (if followsCR then line else line + 1) 1
       else
         Input src len (off + 1) line (col + 1);
   };
@@ -359,15 +363,19 @@ let textP s =
     });
 
 # Character classes (str_ord gives the code point).
+# isDigitChar :: String -> Bool
 let isDigitChar c =
   let o = str_ord c in (o >= 48) && (o <= 57);
 
+# isLetterChar :: String -> Bool
 let isLetterChar c =
   let o = str_ord c in ((o >= 65) && (o <= 90)) || ((o >= 97) && (o <= 122));
 
+# isIdentStart :: String -> Bool
 let isIdentStart c =
   isLetterChar c || (c == "_");
 
+# isIdentChar :: String -> Bool
 let isIdentChar c =
   isIdentStart c || isDigitChar c;
 
@@ -381,7 +389,7 @@ let isIdentChar c =
 let lineCommentP =
   do (bindP) {
     textP "//";
-    manyP (satisfyP "comment text" (fn c => c != "\n"));
+    manyP (satisfyP "comment text" (fn c => (c != "\n") && (c != "\r")));
     pureP unit
   };
 
@@ -433,11 +441,13 @@ let operatorP text =
           (satisfyP "operator character" (fn c => listContainsString c forbidden))
           (str_join ["'", text, "' is not a complete operator here"])));
 
+# reservedWords :: [String]
 # reservedWords: cannot be identifiers, parameter names, or field names.
 #   (A twist that adds a keyword, like `for` or `const`, adds it here.)
 let reservedWords =
   ["let", "if", "else", "while", "true", "false", "null", "number", "boolean", "string"];
 
+# isReserved :: String -> Bool
 let isReserved w =
   listContainsString w reservedWords;
 
@@ -482,31 +492,53 @@ let identifierP =
 # Part 5: Literals
 # =====================================================================
 
-# digitsToFloat :: Float -> [String] -> Float
-letrec digitsToFloat acc ds =
-  match ds {
-    [] => acc;
-    d :: rest => digitsToFloat ((acc *. 10.0) +. int_to_float (str_ord d - 48)) rest;
+# string_to_float requires finite decimal text. In KLang's binary64 Float,
+# the first positive integer that rounds to infinity is 2^1024 - 2^970.
+# This cutoff is integral, so the significant whole digits decide overflow.
+# floatOverflowBoundary :: String
+let floatOverflowBoundary =
+  str_join [
+    "179769313486231580793728971405303415079934132710037826936173778980444968292764",
+    "750946649017977587207096330286416692887910946555547851940402630657488671505820",
+    "681908902000708383676273854845817711531764475730270069855571366959622842914819",
+    "860834936475292719074168444365510704342711559699508093042880177904174497792"
+  ];
+
+# dropLeadingZeros :: [String] -> [String]
+letrec dropLeadingZeros digits =
+  match digits {
+    [] => [];
+    d :: rest => if d == "0" then dropLeadingZeros rest else digits;
   };
 
-# pow10 :: Int -> Float
-letrec pow10 k =
-  if k <= 0 then 1.0 else 10.0 *. pow10 (k - 1);
+# finiteDecimalWhole :: [String] -> Bool
+let finiteDecimalWhole whole =
+  let significant = str_join (dropLeadingZeros whole) in
+  if str_len significant < str_len floatOverflowBoundary then true
+  else if str_len significant > str_len floatOverflowBoundary then false
+  else str_compare significant floatOverflowBoundary < 0;
 
 # numberRawP :: Parser Float     [0-9]+(\.[0-9]+)?
 # numberRawP : [0-9]+(\.[0-9]+)?  as a Float (no spaces skipped).
 #   numberRawP  on "3.25;"  =>  ok 3.25, rest ";"
 #   A leading minus is NOT part of the number: -5 is the unary operator - applied to 5.
 let numberRawP =
-  do (bindP) {
-    let! whole = someP (satisfyP "digit" isDigitChar);
-    let! frac = optionP (charP "." `thenP` (someP (satisfyP "digit" isDigitChar)));
-    pureP
-      (match frac {
-         None => digitsToFloat 0.0 whole;
-         Some ds => (digitsToFloat 0.0 (listAppend whole ds)) /. pow10 (listLength ds);
-       })
-  };
+  Parser (fn inp =>
+    runP
+      (do (bindP) {
+        let! whole = someP (satisfyP "digit" isDigitChar);
+        let! frac = optionP (charP "." `thenP` (someP (satisfyP "digit" isDigitChar)));
+        if finiteDecimalWhole whole then
+          pureP
+            (string_to_float
+              (match frac {
+                 None => str_concat (str_join whole) ".0";
+                 Some ds => str_join [str_join whole, ".", str_join ds];
+               }))
+        else
+          Parser (fn _ => PFail (errorAt inp "numeric literal does not denote a finite number"))
+      })
+      inp);
 
 # numberP :: Parser Expr   (rejects literals that overflow to infinity)
 # numberP : a number literal as an Expr, then skip spaces.
@@ -582,6 +614,7 @@ let stringP =
 # =====================================================================
 
 # PrimitiveType ::= "number" | "boolean" | "string" | "null"
+# primitiveTypeP :: Parser TypeExpr
 let primitiveTypeP =
   choiceP [
     mapP (fn _ => TyNumber) (keywordP "number"),
@@ -591,6 +624,7 @@ let primitiveTypeP =
   ];
 
 # TypeParameter ::= Identifier ":" Type
+# typeParamP :: Parser TypeExpr -> Parser (Pair String TypeExpr)
 let typeParamP ty =
   do (bindP) {
     let! name = identifierP;
@@ -600,6 +634,7 @@ let typeParamP ty =
   };
 
 # FunctionType ::= "(" TypeParameters? ")" "=>" Type
+# functionTypeP :: Parser TypeExpr -> Parser TypeExpr
 let functionTypeP ty =
   do (bindP) {
     symbolP "(";
@@ -611,6 +646,7 @@ let functionTypeP ty =
   };
 
 # TypeField ::= Identifier ":" Type
+# typeFieldP :: Parser TypeExpr -> Parser (Pair String TypeExpr)
 let typeFieldP ty =
   do (bindP) {
     let! name = identifierP;
@@ -620,6 +656,7 @@ let typeFieldP ty =
   };
 
 # RecordType ::= "{" (TypeField (";" TypeField)* ";"?)? "}"
+# recordTypeP :: Parser TypeExpr -> Parser TypeExpr
 let recordTypeP ty =
   do (bindP) {
     symbolP "{";
@@ -635,6 +672,7 @@ let recordTypeP ty =
     pureP (TyRecord fields)
   };
 
+# typeAt :: Input -> Reply TypeExpr
 # typeAt / typeP: the full Type parser.
 #   Types contain types, e.g. (f: (x: number) => number) => string. So the
 #   sub-parsers get `Parser typeAt` as their `ty` argument: "parse a type here".
@@ -650,6 +688,7 @@ letrec typeAt inp =
     ])
     inp;
 
+# typeP :: Parser TypeExpr
 let typeP =
   Parser typeAt;
 
@@ -660,6 +699,7 @@ let typeP =
 # =====================================================================
 
 # Parameter ::= Identifier ":" Type
+# paramP :: Parser (Pair String TypeExpr)
 let paramP =
   do (bindP) {
     let! name = identifierP;
@@ -671,6 +711,7 @@ let paramP =
 # ArrowFunction ::= "(" Parameters? ")" ":" Type "=>" Expr
 #   A body that is a record literal must be parenthesized.
 #   exprP  on "(x: number): number => x + 1"  =>  ok (fn [x: number] number (+ x 1))
+# arrowP :: Parser Expr -> Parser Expr
 let arrowP expr =
   do (bindP) {
     symbolP "(";
@@ -686,6 +727,7 @@ let arrowP expr =
 
 # "(" Expr ")"
 #   exprP  on "(x) * 2"  =>  ok (* x 2)      (the arrow attempt fails at ")", then this runs)
+# parenP :: Parser Expr -> Parser Expr
 let parenP expr =
   do (bindP) {
     symbolP "(";
@@ -695,6 +737,7 @@ let parenP expr =
   };
 
 # RecordField ::= Identifier ":" Expr
+# recordFieldP :: Parser Expr -> Parser (Pair String Expr)
 let recordFieldP expr =
   do (bindP) {
     let! name = identifierP;
@@ -705,6 +748,7 @@ let recordFieldP expr =
 
 # Record ::= "{" (RecordField ("," RecordField)*)? "}"
 #   exprP  on "{ a: 1, b: true }"  =>  ok {a: 1, b: true}
+# recordP :: Parser Expr -> Parser Expr
 let recordP expr =
   do (bindP) {
     symbolP "{";
@@ -716,6 +760,7 @@ let recordP expr =
 # Primary ::= ArrowFunction | Number | String | "true" | "false" | "null"
 #           | Identifier | "(" Expr ")" | Record
 #   ArrowFunction is tried before "(" Expr ")"; orP backtracks if it fails.
+# primaryP :: Parser Expr -> Parser Expr
 let primaryP expr =
   choiceP [
     arrowP expr,
@@ -736,6 +781,7 @@ type Suffix
   | SufField String;
 
 # CallSuffix ::= "(" Arguments? ")"
+# callSuffixP :: Parser Expr -> Parser Suffix
 let callSuffixP expr =
   do (bindP) {
     symbolP "(";
@@ -745,6 +791,7 @@ let callSuffixP expr =
   };
 
 # FieldSuffix ::= "." Identifier
+# fieldSuffixP :: Parser Suffix
 let fieldSuffixP =
   do (bindP) {
     symbolP ".";
@@ -760,6 +807,7 @@ let applySuffix e suffix =
   };
 
 # Postfix ::= Primary (CallSuffix | FieldSuffix)*
+# postfixP :: Parser Expr -> Parser Expr
 let postfixP expr =
   do (bindP) {
     let! base = primaryP expr;
@@ -768,6 +816,7 @@ let postfixP expr =
   };
 
 # Unary ::= ("!" | "-") Unary | Postfix
+# unaryP :: Parser Expr -> Parser Expr
 letrec unaryP expr =
   orP
     (do (bindP) {
@@ -782,33 +831,40 @@ let binOpP text op =
   mapP (fn _ => fn l => fn r => EBinary op l r) (operatorP text);
 
 # Multiplication ::= Unary (("*" | "/") Unary)*
+# multiplicationP :: Parser Expr -> Parser Expr
 let multiplicationP expr =
   chainl1 (unaryP expr) (orP (binOpP "*" OpMul) (binOpP "/" OpDiv));
 
 # Addition ::= Multiplication (("+" | "-") Multiplication)*
+# additionP :: Parser Expr -> Parser Expr
 let additionP expr =
   chainl1 (multiplicationP expr) (orP (binOpP "+" OpAdd) (binOpP "-" OpSub));
 
 # Comparison ::= Addition (("<" | "<=" | ">" | ">=") Addition)*
+# comparisonP :: Parser Expr -> Parser Expr
 let comparisonP expr =
   chainl1 (additionP expr)
     (choiceP [binOpP "<=" OpLe, binOpP ">=" OpGe, binOpP "<" OpLt, binOpP ">" OpGt]);
 
 # Equality ::= Comparison (("===" | "!==") Comparison)*
+# equalityP :: Parser Expr -> Parser Expr
 let equalityP expr =
   chainl1 (comparisonP expr) (orP (binOpP "===" OpEq) (binOpP "!==" OpNeq));
 
 # LogicalAnd ::= Equality ("&&" Equality)*
+# logicalAndP :: Parser Expr -> Parser Expr
 let logicalAndP expr =
   chainl1 (equalityP expr) (binOpP "&&" OpAnd);
 
 # LogicalOr ::= LogicalAnd ("||" LogicalAnd)*
+# logicalOrP :: Parser Expr -> Parser Expr
 let logicalOrP expr =
   chainl1 (logicalAndP expr) (binOpP "||" OpOr);
 
 # Assignment ::= Identifier "=" Assignment | LogicalOr
 #   Right-associative because the right side is a full Expr (= Assignment).
 #   orP backtracks, so "x" is not committed unless "=" also matches.
+# assignmentP :: Parser Expr -> Parser Expr
 let assignmentP expr =
   orP
     (do (bindP) {
@@ -819,6 +875,7 @@ let assignmentP expr =
      })
     (logicalOrP expr);
 
+# exprAt :: Input -> Reply Expr
 # exprAt / exprP: the knot for the recursive Expr grammar.  Expr ::= Assignment
 #   Expressions contain expressions (in parentheses, call arguments, arrow
 #   bodies), so every level gets `expr` = "parse a whole expression here".
@@ -828,6 +885,7 @@ let assignmentP expr =
 letrec exprAt inp =
   runP (assignmentP (Parser exprAt)) inp;
 
+# exprP :: Parser Expr
 let exprP =
   Parser exprAt;
 
@@ -853,6 +911,7 @@ letrec stmtsLoop stmt close closeDesc inp acc =
 
 # Block ::= "{" Statement* "}"
 #   stmtP  on "{ let a = 1; }"  =>  ok {(let a 1)}
+# blockP :: Parser Stmt -> Parser Stmt
 let blockP stmt =
   do (bindP) {
     symbolP "{";
@@ -861,6 +920,7 @@ let blockP stmt =
   };
 
 # LetStmt ::= "let" Identifier TypeAnn? "=" Expr ";"
+# letStmtP :: Parser Stmt
 let letStmtP =
   do (bindP) {
     keywordP "let";
@@ -873,6 +933,7 @@ let letStmtP =
   };
 
 # IfStmt ::= "if" "(" Expr ")" Block ("else" Block)?     (no else = else {})
+# ifStmtP :: Parser Stmt -> Parser Stmt
 let ifStmtP stmt =
   do (bindP) {
     keywordP "if";
@@ -889,6 +950,7 @@ let ifStmtP stmt =
   };
 
 # WhileStmt ::= "while" "(" Expr ")" Block
+# whileStmtP :: Parser Stmt -> Parser Stmt
 let whileStmtP stmt =
   do (bindP) {
     keywordP "while";
@@ -901,6 +963,7 @@ let whileStmtP stmt =
 
 # ExprStmt ::= Expr ";"    A leading "{" at statement position is a block.
 #   stmtP  on "f(1);"  =>  ok (expr (call f [1]))
+# exprStmtP :: Parser Stmt
 let exprStmtP =
   do (bindP) {
     notFollowedByP (textP "{") "expected a statement";
@@ -910,6 +973,7 @@ let exprStmtP =
   };
 
 # Statement ::= LetStmt | IfStmt | WhileStmt | Block | ExprStmt
+# statementP :: Parser Stmt -> Parser Stmt
 let statementP stmt =
   choiceP [
     letStmtP,
@@ -919,6 +983,7 @@ let statementP stmt =
     exprStmtP
   ];
 
+# stmtAt :: Input -> Reply Stmt
 # stmtAt / stmtP: the full Statement parser (statements contain blocks of statements).
 #   stmtP  on "let x: number = 5;"            =>  ok (let x: number 5)
 #   stmtP  on "if (c) { x = 1; }"             =>  ok (if c {(expr (= x 1))} {})
@@ -926,10 +991,12 @@ let statementP stmt =
 letrec stmtAt inp =
   runP (statementP (Parser stmtAt)) inp;
 
+# stmtP :: Parser Stmt
 let stmtP =
   Parser stmtAt;
 
 # Program ::= Statement* EOF     (whitespace/comments allowed before and after)
+# programP :: Parser Program
 let programP =
   do (bindP) {
     wsP;

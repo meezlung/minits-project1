@@ -58,6 +58,7 @@ type RuntimeError
 # Part 2: Environment operations (same shape as the type environment)
 # =====================================================================
 
+# emptyEnv :: Env
 let emptyEnv =
   Env [[]];
 
@@ -76,7 +77,7 @@ let bindEnv env name loc =
     Env (scope :: outer) => Env ((Pair name loc :: scope) :: outer);
   };
 
-# scopeLocation :: String -> Scope -> Option Int
+# scopeLocation :: String -> [Pair String Int] -> Option Int
 # Returns the location of the identifier in the current scope
 letrec scopeLocation name scope =
   match scope {
@@ -116,6 +117,7 @@ let declaredInScope env name =
 # Part 3: Store operations
 # =====================================================================
 
+# emptyStore :: Store
 let emptyStore =
   Store 0 [];
 
@@ -162,6 +164,7 @@ let storeSize store =
 # Part 4: Display (showValue, showRuntimeError)
 # =====================================================================
 
+# showValue :: Value -> String
 letrec showValue v =
   match v {
     VNum n => floatToText n;
@@ -181,6 +184,7 @@ letrec showValue v =
     VClosure _ _ _ => "<function>";
   };
 
+# showRuntimeError :: RuntimeError -> String
 let showRuntimeError e =
   match e {
     DivisionByZero => "division by zero";
@@ -191,6 +195,7 @@ let showRuntimeError e =
 # Part 5: Primitive operations δ1 and δ2 (they return a value, never a store)
 # =====================================================================
 
+# invalidOp :: String -> Result a RuntimeError
 let invalidOp errMsg =
   Err (InvalidRuntimeOperation errMsg);
 
@@ -209,7 +214,7 @@ let delta1 op v =
        });
   };
 
-# numbers :: String (errMsg) -> Value -> Value -> (Float -> Float -> Result Value RuntimeError) -> Result Value RuntimeError
+# numbers :: String -> Value -> Value -> (Float -> Float -> Result Value RuntimeError) -> Result Value RuntimeError
 # numbers errMsg a b k : the shared "both operands must be numbers" check
 #   for the arithmetic and comparison operators in delta2.
 #   - If a and b are both VNum, unwrap them to plain Floats x and y and
@@ -313,6 +318,7 @@ letrec recordField name fields =
     Pair n v :: rest => if n == name then Some v else recordField name rest;
   };
 
+# evalExpr :: Expr -> Env -> Store -> Result (Pair Value Store) RuntimeError
 letrec evalExpr e env store =
   # E-ListEmpty / E-ListCons: evaluate expressions left to right
   letrec evalList es st =
@@ -347,14 +353,19 @@ letrec evalExpr e env store =
           };
       };
 
-    # E-Assign: the target is looked up before the right side is evaluated
+    # E-Assign: validate the target and its cell before evaluating the RHS.
+    # A missing cell is possible only with manually supplied inconsistent state.
     EAssign x rhs =>
       match lookupLocation env x {
         None => invalidOp (str_concat "assignment to unbound variable " x);
         Some loc =>
-          match evalExpr rhs env store {
-            Err err => Err err;
-            Ok (Pair v store1) => Ok (Pair v (storeSet store1 loc v));
+          match storeGet store loc {
+            None => invalidOp (str_concat "dangling location for " x);
+            Some _ =>
+              match evalExpr rhs env store {
+                Err err => Err err;
+                Ok (Pair v store1) => Ok (Pair v (storeSet store1 loc v));
+              };
           };
       };
 
@@ -494,6 +505,7 @@ let expectBool v =
     _ => None;
   };
 
+# execStmt :: Stmt -> Env -> Store -> Result (Pair Env Store) RuntimeError
 letrec execStmt s env store =
   # S-SeqEmpty / S-SeqCons
   letrec seq stmts curEnv st =
