@@ -15,8 +15,9 @@ Every recipe below was compiled and run with the real KLang 12.0.0 compiler. Ten
 | KLang Web IDE (`klang.upd-dcs.work`), dialect **pure-hm** | open `tests.kl`, Run | yes (it compiles in the page) |
 | VS Code **KLang: Run Current File** / `klangb --run` | | **no**: the compiled program is over the bridge's 1 MiB message cap, so it prints nothing and exits with `Bridge messages must not exceed 1048576 UTF-8 bytes` |
 | The compiler itself, kept in this repo (`../tools/klang/klang-browser.py`, KLang 12.0.0; see `../tools/klang/README.md`) | `python -I ../tools/klang/klang-browser.py --run -d pure-hm tests.kl` | yes, about 60 s |
+| Same compiler, on `debug.kl` instead of `tests.kl` | `python -I ../tools/klang/klang-browser.py --run -d pure-hm debug.kl` | yes, about 10 s: prints the parse tree, types, or Env/Store for the snippets you list (`READING-GUIDE.md`, section 6) |
 
-The output is one `PASS`/`FAIL` line per test, then a summary like `256 passed, 0 failed, 256 total`. Each twist folder has more tests (261 to 267).
+The output is one `PASS`/`FAIL` line per test (a `FAIL` also prints `expected:` and `got:`), then a summary like `256 passed, 0 failed, 256 total`. Each twist folder has more tests (261 to 267).
 
 **Tip for the exam:** when you add a twist, add 4 to 8 tests for it (section 4 has a template) and rerun. A twist that breaks an old test usually broke the parser, for example by making a word reserved or by changing what an operator character can be followed by.
 
@@ -89,7 +90,7 @@ Ask: **is it new syntax only (sugar), a new operator, a new expression, or a new
 | New expression (`?:`) | `Expr` + `showExpr` | new level, or new `primaryP` alternative | new `checkExpr` case (+ maybe a new `TypeError`) | new `evalExpr` case | ✔ |
 | New statement (`const`, `break`) | `Stmt` + `showStmt` | new `xxxStmtP` + add it to `statementP` :1094 | new `checkStmt` case | new `execStmt` case | ✔ |
 | New keyword | – | add to `reservedWords` :553, parse with `keywordP` | | | test that `let kw = 1;` fails and `let kwx = 1;` passes |
-| New `TypeError` | | | add a constructor :37–33 + a line in `showTypeError` :210 | | **add it to `typeErrorKind` :194**, or tests.kl will not compile (non-exhaustive match) |
+| New `TypeError` | | | add a constructor :37–52 + a line in `showTypeError` :210 | | **add it to `typeErrorKind` :194**, or tests.kl will not compile (non-exhaustive match) |
 | New `RuntimeError` | | | | constructor :53 + `showRuntimeError` :188 | |
 
 **Watch out:** adding a constructor to `Expr`/`Stmt`/`BinOp`/`TypeError` makes every `match` on that type non-exhaustive. In pure-hm that is a **compile error** that names the file, line and missing case (`non-exhaustive match; missing case: X`). Fix each place it names: usually the printer in `syntax.kl`, `showTypeError`, and `typeErrorKind` in tests.
@@ -173,7 +174,7 @@ Precedence: looser than `||`, tighter than `=`. Right-associative.
    Then at `parser.kl:993` change `(logicalOrP expr);` to `(conditionalP expr);`.
 3. `checker.kl:52`: change `| MissingField String Type;` to `| MissingField String Type` and add `  | BranchMismatch Type Type;`. In `showTypeError` add:
    `    BranchMismatch a b => str_join ["conditional branches have different types ", showType a, " and ", showType b];`
-4. `checker.kl`, in `checkExpr`, after the `EField` case (:492–466), add:
+4. `checker.kl`, in `checkExpr`, after the `EField` case (:492–506), add:
    ```
        ECond c a b =>
          match checkExpr c env {
@@ -252,7 +253,7 @@ This one changes the type environment, so it is the largest twist.
 2. `parser.kl:554`: add `"const"` to `reservedWords`. Above `statementP`, add a copy of `letStmtP` named `constStmtP` that uses `keywordP "const"` and builds `SConst`. Add `constStmtP,` to `statementP`.
 3. `checker.kl`:
    - `:52` add `| AssignToConst String` (+ `showTypeError` line).
-   - `:58–39`: each binding becomes `Pair name (Pair type isConst)`: `TypeEnv [[Pair String (Pair Type Bool)]]`.
+   - `:58–59`: each binding becomes `Pair name (Pair type isConst)`: `TypeEnv [[Pair String (Pair Type Bool)]]`.
    - `:77` `bindLocal`: keep its name and arguments (as `bindWith false`) and add `bindConst = bindWith true`.
    - `:85` `scopeLookup`: return only the type. Add `isConstVar env name`, which finds the **innermost** binding and returns its flag.
    - `:414` `EAssign`: after `Some t =>`, insert `if isConstVar env x then Err (AssignToConst x) else`.
