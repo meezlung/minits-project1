@@ -167,6 +167,47 @@ let floatToText x =
   else
     float_to_string x;
 
+# trunc :: Float -> Float          trunc 2.7 => 2.0, trunc (-2.7) => -2.0
+#   Drops the fractional part (rounds toward zero). nan, inf and floats of
+#   2^52 or more (already whole) come back unchanged, so float_to_int never
+#   sees a value it cannot hold.
+let trunc x =
+  if isFiniteFloat x then
+    (if (x >=. 4503599627370496.0) || (x <=. (0.0 -. 4503599627370496.0)) then x
+     else int_to_float (float_to_int x))
+  else
+    x;
+
+# floor :: Float -> Float          floor 2.7 => 2.0, floor (-2.3) => -3.0
+let floor x =
+  let t = trunc x in
+    if x <. t then t -. 1.0 else t;
+
+# ceil :: Float -> Float           ceil 2.3 => 3.0, ceil (-2.7) => -2.0
+let ceil x =
+  let t = trunc x in
+    if x >. t then t +. 1.0 else t;
+
+# round :: Float -> Float          round 2.5 => 3.0, round (-2.5) => -2.0
+#   Halves round up, like JavaScript's Math.round.
+let round x =
+  floor (x +. 0.5);
+
+# absFloat :: Float -> Float       absFloat (-3.5) => 3.5
+let absFloat x =
+  if x <. 0.0 then 0.0 -. x else x;
+
+# minFloat, maxFloat :: Float -> Float -> Float
+let minFloat a b = if a <=. b then a else b;
+let maxFloat a b = if a >=. b then a else b;
+
+# floatMod :: Float -> Float -> Float
+#   x - y * trunc (x / y): the sign follows x, like JavaScript's %.
+#   floatMod 7.0 3.0 => 1.0, floatMod (-7.0) 3.0 => -1.0, floatMod 5.5 2.0 => 1.5
+#   floatMod x 0.0 is nan, so check for a zero divisor before calling it.
+let floatMod x y =
+  x -. (y *. trunc (x /. y));
+
 # ---------------------------------------------------------------------
 # IO
 
