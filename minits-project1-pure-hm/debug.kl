@@ -1,0 +1,32 @@
+# debug.kl -- a scratch pad for seeing what each stage does with a snippet.
+#
+# Edit the list below, then run (from this folder):
+#   python -I ../tools/klang/klang-browser.py --run -d pure-hm debug.kl
+# It takes about 10 s (the full tests.kl takes about 60 s), then prints each result.
+# tests.kl does not include this file, so its `main` never clashes with the tests'.
+#
+# Which helper to use:
+#   debugParse showAST exprP "<expr>"   parse tree with constructor names    (parser.kl, Part 9)
+#   debugParse showExpr exprP "<expr>"  same tree as an s-expression        (parser.kl, Part 9)
+#   debugParse showStmt stmtP "<stmt>"  one statement                        (parser.kl, Part 9)
+#   debugType "<expr>"                  the type of one expression           (checker.kl, Part 6)
+#   debugCheck "<program>"              the type of every global             (checker.kl, Part 6)
+#   traceEval "<program>"               Env and Store after each statement   (eval.kl, Part 8)
+#   debugEvalIn "<program>" "<expr>"    run the program, then one expression (eval.kl, Part 8)
+#   debugRun "<program>"                parse + check + run, show globals    (minits.kl)
+# Inside the strings, write \" for a quote and \n for a new line.
+include "minits.kl";
+
+# main :: IO Unit
+let main =
+  printAll [
+    debugParse showAST exprP "x + 1 * 2",
+    debugParse showExpr exprP "x + 1 * 2",
+    debugParse showStmt stmtP "let x: number = 1;",
+    debugType "(a: number): number => a * 2",
+    debugCheck "let x = 1; let s = \"a\";",
+    traceEval "let x = 1; { let y = 2; x = y + 1; }",
+    debugEvalIn "let x = 1;" "x = x + 1",
+    debugRun "let x = 1; x = x + 2;",
+    debugRun "let x = 1 / 0;"
+  ];

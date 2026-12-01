@@ -8,7 +8,7 @@ It parses source text directly, type-checks the whole program, and then runs it.
 1. Select the **`pure-hm`** dialect (also recorded in `dialect.txt`).
 2. Run **`tests.kl`**. It includes every other file through `minits.kl`.
 
-   **Note:** the program is too large for the KLang browser bridge (`klangb`, or **KLang: Run Current File**). The compiled program is over the bridge's 1 MiB message limit, so the run ends with `Bridge messages must not exceed 1048576 UTF-8 bytes` and prints nothing. Instead, run it with the KLang compiler directly, which is kept in this repo: `python -I ../tools/klang/klang-browser.py --run -d pure-hm tests.kl` (about 40 seconds; see `../tools/klang/README.md`). See `HOPE-TWISTS.md`, section 0.
+   **Note:** the program is too large for the KLang browser bridge (`klangb`, or **KLang: Run Current File**). The compiled program is over the bridge's 1 MiB message limit, so the run ends with `Bridge messages must not exceed 1048576 UTF-8 bytes` and prints nothing. Instead, run it with the KLang compiler directly, which is kept in this repo: `python -I ../tools/klang/klang-browser.py --run -d pure-hm tests.kl` (about 60 seconds; see `../tools/klang/README.md`). See `HOPE-TWISTS.md`, section 0.
 
 `pure-hm` runs the top-level `main :: IO Unit`. In `tests.kl`, `main` prints one line per test, then a summary:
 
@@ -33,7 +33,8 @@ Each file includes the one before it, so nothing is defined twice:
 | `checker.kl` | `Type`, `TypeError`, `TypeEnv`, `checkExpr`, `checkStmt`, `checkProgram` |
 | `eval.kl` | `Value`, `Env`, `Store`, `Execution`, `RuntimeError`, `evalExpr`, `execStmt`, `execProgram` |
 | `minits.kl` | `Error`, `run`, `getGlobal` |
-| `tests.kl` | Test suite and `main` |
+| `tests.kl` | Test suite and `main`; a failing test prints `expected:` / `got:` |
+| `debug.kl` | Scratch `main` for the debug helpers (`debugParse`, `debugCheck`, `traceEval`, `debugRun`); not included by anything. See `READING-GUIDE.md`, section 6 |
 
 ## Public interface
 

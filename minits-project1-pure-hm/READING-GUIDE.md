@@ -83,6 +83,11 @@ The spec writes grammar like `LetStmt ::= "let" Identifier TypeAnn? "=" Expr ";"
 | left-associative `a - b - c` | `chainl1 p op` | `1 - 2 - 3` → `(- (- 1 2) 3)` |
 | exact text / one character | `textP "==="`, `charP "a"`, `satisfyP` | `textP "==="` on `=== 1` → ok, rest ` 1` |
 | end of the text | `eofP` | |
+| right-associative `a ** b ** c` | `chainr1 p op` | `1^2^3` → `(1^(2^3))` |
+| `( p )`, keep only p | `betweenP open p close` | `betweenP (charP "(") digitP (charP ")")` on `(7)x` → ok `"7"`, rest `x` |
+| everything up to an end marker | `manyTillP p end` | `manyTillP itemP (textP "*/")` on `ab*/c` → ok `["a","b"]`, rest `c` |
+| one character from / not from a set | `oneOfP [...]`, `noneOfP [...]`, `itemP` (any) | `oneOfP ["a", "b"]` on `c` → fail `expected one of 'a', 'b'` |
+| peek without eating | `lookAheadP p` (and `notFollowedByP`) | `lookAheadP (charP "a")` on `ab` → ok `"a"`, rest `ab` |
 
 ### Why the grammar never mentions spaces: `lexeme`
 
@@ -199,7 +204,11 @@ Every evaluation step returns `Ok (Pair value newStore)`, and the next step uses
 | add a binary operator | `type BinOp` + `binOpText` → the right level of the ladder → `binaryResultType` → `delta2` |
 | add an expression form | `type Expr` + `showExpr` → `primaryP` or a new ladder level → a `checkExpr` case → an `evalExpr` case |
 | add a type error | `type TypeError` + `showTypeError` (checker.kl) + `typeErrorKind` (tests.kl) |
-| see what the parser built | `parsesTo` / `exprParsesTo` in tests.kl print the AST, e.g. `(+ 1 (* 2 3))` |
+| see what the parser built | `debugParse showAST exprP "..."` in `debug.kl` (section 6), or `parsesTo` / `exprParsesTo` in tests.kl |
+| see the type of something | `debugType "<expr>"` / `debugCheck "<program>"` in `debug.kl` |
+| see the boxes change | `traceEval "<program>"` in `debug.kl` |
+| find out why a test failed | read the `expected:` / `got:` lines printed under its `FAIL` |
+| a list/string/number helper | `util.kl` (e.g. `listFilter`, `strIndexOf`, `floatMod`, `trunc`, `powFloat`); check there before writing your own |
 
 Step-by-step recipes with exact line numbers are in `HOPE-TWISTS.md`.
 
@@ -212,4 +221,26 @@ Step-by-step recipes with exact line numbers are in `HOPE-TWISTS.md`.
 5. `eval.kl`: `allocate` / `storeGet` / `storeSet`, then `evalExpr` and `execStmt`.
 6. `minits.kl`: `run` ties the three stages together.
 
-Skip on a first read: `manyLoop`, `quietP`, `furthest`, `stmtsLoop` and the furthest-error details. They exist for good error messages and termination, not for understanding the grammar.
+Skip on a first read: `manyLoop`, `quietP`, `furthest`, `stmtsLoop` and the furthest-error details. They exist for good error messages and termination, not for understanding the grammar. Also skip the debug parts (parser.kl Part 9, checker.kl Part 6, eval.kl Part 8): they are tools for looking at the interpreter, not part of it.
+
+## 6. Seeing what the code does: `debug.kl`
+
+`debug.kl` is a scratch file with a `main` that prints one result per line. Edit its list and run it (about 10 s, much faster than the full tests):
+
+```
+python -I ../tools/klang/klang-browser.py --run -d pure-hm debug.kl
+```
+
+For our program, `let x = 1 + 2;`:
+
+| Stage | In `debug.kl` | Prints |
+|---|---|---|
+| 1. Parse | `debugParse showAST exprP "1 + 2"` | `ok EBinary OpAdd (ENum 1.0) (ENum 2.0)   rest ""` |
+| 2. Check | `debugCheck "let x = 1 + 2;"` | `ok   x: number` |
+| 3. Run | `traceEval "let x = 1 + 2;"` | `(let x (+ 1 2))`, then `env [[x -> 0]]` and `store next 1 [0 -> 3]` |
+| all three | `debugRun "let x = 1 + 2;"` | `ok   x = 3` |
+
+`debugParse` works with any parser: `debugParse showStr identifierP "foo bar"` → `ok "foo"   rest "bar"`. Pick the printer that matches what the parser returns: `showAST` / `showExpr` for an `Expr`, `showStmt` for a `Stmt`, `showStr` for a `String`, `showList showStr` for a `[String]`.
+
+During the HOPE: after adding a twist's syntax, try it in `debug.kl` with `debugParse showAST exprP` (or `stmtP`) before running the full tests. A wrong tree shows up there in seconds.
+
