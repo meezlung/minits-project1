@@ -10,10 +10,18 @@
 #   (assignments) flow left to right:
 #     Ok (Pair v store1)    <- the value, and the store after computing it
 #   Each case is labelled with the spec's rule name (E-Var, E-App, S-Let, ...).
+#
+#   Part 1  the types: Value, Env, Store, Execution, RuntimeError
+#   Part 2  Env operations: push a scope, bind a name, look a name up
+#   Part 3  Store operations: allocate a new box, read a box, overwrite a box
+#   Part 4  display: showValue, showRuntimeError
+#   Part 5  δ1 / δ2: what each operator computes on plain values
+#   Part 6  evalExpr: one case per expression form, threading the store
+#   Part 7  execStmt / execProgram: one case per statement form
 include "checker.kl";
 
 # =====================================================================
-# Values, environments, stores
+# Part 1: Values, environments, stores (the types)
 # =====================================================================
 
 # v ::= n | b | q | null | {f1: v1, ...} | Closure([x1..xn], e, ρc)
@@ -46,20 +54,23 @@ type RuntimeError
   = DivisionByZero
   | InvalidRuntimeOperation String;   # defensive checks (never for well-typed programs)
 
-# ---------------------------------------------------------------------
-# Environment operations (same shape as the type environment)
+# =====================================================================
+# Part 2: Environment operations (same shape as the type environment)
+# =====================================================================
 
 # emptyEnv :: Env
 let emptyEnv =
   Env [[]];
 
 # pushEnv :: Env -> Env
+# Insert an empty scope in the leftmost (innermost) scope
 let pushEnv env =
   match env {
     Env scopes => Env ([] :: scopes);
   };
 
 # bindEnv :: Env -> String -> Int -> Env
+# Create a new binding of the identifier -> Location and add to the innermost scope
 let bindEnv env name loc =
   match env {
     Env [] => Env [[Pair name loc]];
@@ -67,6 +78,7 @@ let bindEnv env name loc =
   };
 
 # scopeLocation :: String -> [Pair String Int] -> Option Int
+# Returns the location of the identifier in the current scope
 letrec scopeLocation name scope =
   match scope {
     [] => None;
@@ -90,6 +102,7 @@ let lookupLocation env name =
     };
 
 # declaredInScope :: Env -> String -> Bool          x ∈ local(ρ)
+# Check if the identifier is in the innermost scope
 let declaredInScope env name =
   match env {
     Env [] => false;
@@ -100,8 +113,9 @@ let declaredInScope env name =
       };
   };
 
-# ---------------------------------------------------------------------
-# Store operations
+# =====================================================================
+# Part 3: Store operations
+# =====================================================================
 
 # emptyStore :: Store
 let emptyStore =
@@ -115,7 +129,6 @@ let allocate store v =
     Store next cells => Pair next (Store (next + 1) (Pair next v :: cells));
   };
 
-# storeGet :: Store -> Int -> Option Value         σ(ℓ)
 # storeGet :: Store -> Int -> Option Value         σ(ℓ)   (what is in box ℓ?)
 let storeGet store loc =
   letrec go cells =
@@ -147,8 +160,9 @@ let storeSize store =
     Store _ cells => listLength cells;
   };
 
-# ---------------------------------------------------------------------
-# Display
+# =====================================================================
+# Part 4: Display (showValue, showRuntimeError)
+# =====================================================================
 
 # showValue :: Value -> String
 letrec showValue v =
@@ -178,25 +192,48 @@ let showRuntimeError e =
   };
 
 # =====================================================================
-# Primitive operations δ1 and δ2 (they return a value, never a store)
+# Part 5: Primitive operations δ1 and δ2 (they return a value, never a store)
 # =====================================================================
 
 # invalidOp :: String -> Result a RuntimeError
-let invalidOp what =
-  Err (InvalidRuntimeOperation what);
+let invalidOp errMsg =
+  Err (InvalidRuntimeOperation errMsg);
 
 # delta1 :: UnOp -> Value -> Result Value RuntimeError
 let delta1 op v =
   match op {
-    OpNeg => (match v { VNum n => Ok (VNum (0.0 -. n)); _ => invalidOp "operand of - must be a number"; });
-    OpNot => (match v { VBool b => Ok (VBool (if b then false else true)); _ => invalidOp "operand of ! must be a boolean"; });
+    OpNeg =>
+      (match v {
+         VNum n => Ok (VNum (0.0 -. n));
+         _ => invalidOp "operand of - must be a number";
+       });
+    OpNot =>
+      (match v {
+         VBool b => Ok (VBool (if b then false else true));
+         _ => invalidOp "operand of ! must be a boolean";
+       });
   };
 
 # numbers :: String -> Value -> Value -> (Float -> Float -> Result Value RuntimeError) -> Result Value RuntimeError
-let numbers what a b k =
+# numbers errMsg a b k : the shared "both operands must be numbers" check
+#   for the arithmetic and comparison operators in delta2.
+#   - If a and b are both VNum, unwrap them to plain Floats x and y and
+#     return  k x y  (k says what the operator actually computes).
+#   - Otherwise return  invalidOp errMsg.
+#   errMsg : the error text, e.g. "invalid operands for -"
+#   k      : what to do with the two floats, e.g. (fn x y => Ok (VNum (x -. y)))
+#   Examples:
+#     numbers "bad -" (VNum 5.0) (VNum 3.0) (fn x y => Ok (VNum (x -. y)))   =>  Ok (VNum 2.0)
+#     numbers "bad <" (VNum 1.0) (VNum 2.0) (fn x y => Ok (VBool (x <. y)))  =>  Ok (VBool true)
+#     numbers "bad -" (VNum 5.0) (VBool true) k                               =>  Err (InvalidRuntimeOperation "bad -")
+let numbers errMsg a b k =
   match a {
-    VNum x => (match b { VNum y => k x y; _ => invalidOp what; });
-    _ => invalidOp what;
+    VNum x =>
+      (match b {
+         VNum y => k x y;
+         _ => invalidOp errMsg;
+       });
+    _ => invalidOp errMsg;
   };
 
 # primitiveEquals :: Value -> Value -> Option Bool   (None: not the same primitive type)
@@ -214,28 +251,28 @@ let primitiveEquals a b =
 #   A new operator twist adds one line here (and one in binaryResultType).
 #   OpAdd (VNum 1) (VNum 2) -> Ok (VNum 3)     OpDiv (VNum 1) (VNum 0) -> Err DivisionByZero
 let delta2 op a b =
-  let what = str_join ["invalid operands for ", binOpText op] in
+  let errMsg = str_join ["invalid operands for ", binOpText op] in
   match op {
     OpAdd =>
       match a {
-        VStr x => (match b { VStr y => Ok (VStr (str_concat x y)); _ => invalidOp what; });
-        _ => numbers what a b (fn x y => Ok (VNum (x +. y)));
+        VStr x => (match b { VStr y => Ok (VStr (str_concat x y)); _ => invalidOp errMsg; });
+        _ => numbers errMsg a b (fn x y => Ok (VNum (x +. y)));
       };
-    OpSub => numbers what a b (fn x y => Ok (VNum (x -. y)));
-    OpMul => numbers what a b (fn x y => Ok (VNum (x *. y)));
-    OpDiv => numbers what a b (fn x y => if y == 0.0 then Err DivisionByZero else Ok (VNum (x /. y)));
-    OpLt => numbers what a b (fn x y => Ok (VBool (x <. y)));
-    OpLe => numbers what a b (fn x y => Ok (VBool (x <=. y)));
-    OpGt => numbers what a b (fn x y => Ok (VBool (x >. y)));
-    OpGe => numbers what a b (fn x y => Ok (VBool (x >=. y)));
+    OpSub => numbers errMsg a b (fn x y => Ok (VNum (x -. y)));
+    OpMul => numbers errMsg a b (fn x y => Ok (VNum (x *. y)));
+    OpDiv => numbers errMsg a b (fn x y => if y == 0.0 then Err DivisionByZero else Ok (VNum (x /. y)));
+    OpLt => numbers errMsg a b (fn x y => Ok (VBool (x <. y)));
+    OpLe => numbers errMsg a b (fn x y => Ok (VBool (x <=. y)));
+    OpGt => numbers errMsg a b (fn x y => Ok (VBool (x >. y)));
+    OpGe => numbers errMsg a b (fn x y => Ok (VBool (x >=. y)));
     OpEq =>
       (match primitiveEquals a b {
-         None => invalidOp what;
+         None => invalidOp errMsg;
          Some same => Ok (VBool same);
        });
     OpNeq =>
       (match primitiveEquals a b {
-         None => invalidOp what;
+         None => invalidOp errMsg;
          Some same => Ok (VBool (if same then false else true));
        });
     OpAnd => invalidOp "&& is not a strict operator";
@@ -243,7 +280,7 @@ let delta2 op a b =
   };
 
 # =====================================================================
-# Expressions:  evalExpr : Expr -> Env -> Store -> Result (Pair Value Store) RuntimeError
+# Part 6: Expressions  evalExpr : Expr -> Env -> Store -> Result (Pair Value Store) RuntimeError
 #   Every rule threads the store left to right through its premises; the
 #   first error stops evaluation (Error-Propagate).
 # =====================================================================
@@ -458,7 +495,7 @@ letrec evalExpr e env store =
   };
 
 # =====================================================================
-# Statements:  execStmt : Stmt -> Env -> Store -> Result (Pair Env Store) RuntimeError
+# Part 7: Statements and programs  execStmt : Stmt -> Env -> Store -> Result (Pair Env Store) RuntimeError
 # =====================================================================
 
 # expectBool :: Value -> Option Bool
@@ -568,3 +605,104 @@ let execProgram prog =
         Ok (Pair env store) => Ok (Execution env store);
       };
   };
+
+# =====================================================================
+# Part 8: Evaluator debugger and printers (testing helpers, not the evaluator)
+#   Usage:  let main = printAll [traceEval "<program>", debugEvalIn "<program>" "<expr>", ...];
+#   Programs here run WITHOUT the type checker, so you see exactly what the
+#   evaluator does (including InvalidRuntimeOperation for ill-typed code).
+# =====================================================================
+
+# showBinding :: Pair String Int -> String        Pair "x" 0  =>  x ↦ 0
+let showBinding b =
+  match b {
+    Pair name loc => str_join [name, " ↦ ", int_to_string loc];
+  };
+
+# showEnv :: Env -> String     one [...] per scope, innermost scope first
+#   showEnv (Env [[Pair "y" 3], [Pair "x" 0]])  =>  [[y ↦ 3], [x ↦ 0]]
+let showEnv env =
+  match env {
+    Env scopes =>
+      str_join [
+        "[",
+        joinWith ", "
+          (listMap (fn scope => str_join ["[", joinWith ", " (listMap showBinding scope), "]"]) scopes),
+        "]"
+      ];
+  };
+
+# showStore :: Store -> String     boxes newest first, plus the next free box
+#   showStore (Store 2 [Pair 1 (VNum 7.0), Pair 0 (VStr "a")])  =>  next 2 [1 ↦ 7, 0 ↦ "a"]
+let showStore store =
+  match store {
+    Store next cells =>
+      str_join [
+        "next ", int_to_string next, " [",
+        joinWith ", "
+          (listMap (fn c => match c { Pair loc v => str_join [int_to_string loc, " ↦ ", showValue v]; }) cells),
+        "]"
+      ];
+  };
+
+# traceStmts :: [Stmt] -> Env -> Store -> [String]
+#   Runs top-level statements one at a time; after each one, shows the Env
+#   and Store. Stops at the first runtime error.
+letrec traceStmts stmts env store =
+  match stmts {
+    [] => [];
+    s :: rest =>
+      match execStmt s env store {
+        Err err => [str_join [showStmt s, "\n    runtime error: ", showRuntimeError err]];
+        Ok (Pair env1 store1) =>
+          str_join [showStmt s, "\n    env   ", showEnv env1, "\n    store ", showStore store1]
+            :: traceStmts rest env1 store1;
+      };
+  };
+
+# traceEval :: String -> String    step-by-step Env/Store after each top-level statement
+#     traceEval "let x = 1; x = 5;"  =>
+#       (let x 1)
+#           env   [[x ↦ 0]]
+#           store next 1 [0 ↦ 1]
+#       (expr (= x 5))
+#           env   [[x ↦ 0]]
+#           store next 1 [0 ↦ 5]
+let traceEval src =
+  match parse src {
+    Err e => str_concat "parse fail " (showParseError e);
+    Ok (Program stmts) => joinWith "\n" (traceStmts stmts emptyEnv emptyStore);
+  };
+
+# debugEvalIn :: String -> String -> String
+#   Runs a program, then evaluates ONE expression in its final Env/Store, and
+#   shows the value and the store afterwards.
+#     debugEvalIn "let x = 1;" "x = x + 1"  =>  value 2   store next 1 [0 ↦ 2]
+let debugEvalIn src exprSrc =
+  match parse src {
+    Err e => str_concat "parse fail (program) " (showParseError e);
+    Ok prog =>
+      match execProgram prog {
+        Err err => str_concat "runtime error (program): " (showRuntimeError err);
+        Ok (Execution env store) =>
+          match parseExpr exprSrc {
+            Err e => str_concat "parse fail (expr) " (showParseError e);
+            Ok e =>
+              match evalExpr e env store {
+                Err err => str_concat "runtime error: " (showRuntimeError err);
+                Ok (Pair v store1) => str_join ["value ", showValue v, "   store ", showStore store1];
+              };
+          };
+      };
+  };
+
+# let main =
+#   printAll [
+#     traceEval "let x = 1;\n{ let y = 2; x = y + 1; }\nlet z = x;",
+#     traceEval "let counter = 0; let next = (): number => (counter = counter + 1); let a = next(); let b = next();",
+#     traceEval "let bump = (x: number): number => (x = x + 1); let n = 5; let r = bump(n);",
+#     traceEval "let f = (): number => 0; { let x = 41; f = (): number => x + 1; } let r = f();",
+#     debugEvalIn "let x = 1;" "x = x + 1",
+#     debugEvalIn "let p = { a: 1, b: 2 };" "p.b",
+#     traceEval "let a = 1 + true;"
+#   ];
