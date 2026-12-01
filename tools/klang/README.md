@@ -40,7 +40,7 @@ Needs Python 3.12+ and no other packages. Run it from the folder that holds the 
 
 ```bash
 cd minits-project1-pure-hm
-python -I ../tools/klang/klang-browser.py --run -d pure-hm tests.kl      # about 40 s, 242 tests
+python -I ../tools/klang/klang-browser.py --run -d pure-hm tests.kl      # about 40 s, 256 tests
 
 cd ../minits-project1-func-hm
 python -I ../tools/klang/klang-browser.py --run -d func-hm tests.kl
