@@ -8,7 +8,7 @@ It parses source text directly, type-checks the whole program, and then runs it.
 1. Select the **`pure-hm`** dialect (also recorded in `dialect.txt`).
 2. Run **`tests.kl`**. It includes every other file through `minits.kl`.
 
-   **Note:** the program is too large for the KLang browser bridge (`klangb`, or **KLang: Run Current File**). The compiled program is over the bridge's 1 MiB message limit, so the run ends with `Bridge messages must not exceed 1048576 UTF-8 bytes` and prints nothing. Instead, run it with the KLang compiler directly, which is kept in this repo: `python -I ../tools/klang/klang-browser.py --run -d pure-hm tests.kl` (about 40 seconds; see `../tools/klang/README.md`). See `HOPE-TWISTS.md`, section 0.
+   **Note:** the program is too large for the KLang browser bridge (`klangb`, or **KLang: Run Current File**). The compiled program is over the bridge's 1 MiB message limit, so the run ends with `Bridge messages must not exceed 1048576 UTF-8 bytes` and prints nothing. Instead, run it with the KLang compiler directly, which is kept in this repo: `python -I ../tools/klang/klang-browser.py --run -d pure-hm tests.kl` (about 60 seconds; see `../tools/klang/README.md`). See `HOPE-TWISTS.md`, section 0.
 
 `pure-hm` runs the top-level `main :: IO Unit`. In `tests.kl`, `main` prints one line per test, then a summary:
 
@@ -19,7 +19,13 @@ PASS  1c counter closure: counter = 2, a = 1, b = 2
 256 passed, 0 failed, 256 total
 ```
 
-Any failing test prints as `FAIL  <label>`.
+A failing test prints `FAIL  <label>` followed by what it expected and what it got:
+
+```
+FAIL  1c student fields: name = "Alice", nextYear = 2027
+      expected: nextYear = 2099
+      got:      nextYear = 2027
+```
 
 ## Files
 
@@ -27,13 +33,14 @@ Each file includes the one before it, so nothing is defined twice:
 
 | File | Contents |
 |---|---|
-| `util.kl` | `Result a e` (success first), `Pair`, list helpers, `floatToText` (`Option` is built into KLang) |
+| `util.kl` | `Result a e` (success first), `Pair`, list, string, character and number helpers, `printAll` (`Option` is built into KLang) |
 | `syntax.kl` | AST: `TypeExpr`, `UnOp`, `BinOp`, `Expr`, `Stmt`, `Program`; printers |
 | `parser.kl` | Parser type, combinators, character and text parsers, the grammar, `parse` |
 | `checker.kl` | `Type`, `TypeError`, `TypeEnv`, `checkExpr`, `checkStmt`, `checkProgram` |
 | `eval.kl` | `Value`, `Env`, `Store`, `Execution`, `RuntimeError`, `evalExpr`, `execStmt`, `execProgram` |
 | `minits.kl` | `Error`, `run`, `getGlobal` |
-| `tests.kl` | Test suite and `main` |
+| `tests.kl` | Test suite and `main`; a failing test prints `expected:` / `got:` |
+| `debug.kl` | Scratch `main` for the debug helpers (`debugParse`, `debugCheck`, `traceEval`, `debugRun`); not included by anything. See `READING-GUIDE.md`, section 6 |
 
 ## Public interface
 
