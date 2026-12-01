@@ -80,7 +80,7 @@ let bindLocal env name t =
   };
 
 # scopeLookup :: String -> [Pair String Type] -> Option Type
-# Search for a type bounded to an identifier in the current scope
+# Search for the type bound to an identifier in one scope
 letrec scopeLookup name scope =
   match scope {
     [] => None;
