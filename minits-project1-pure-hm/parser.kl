@@ -414,9 +414,14 @@ let isDigitChar c =
 let isLetterChar c =
   let o = str_ord c in ((o >= 65) && (o <= 90)) || ((o >= 97) && (o <= 122));
 
-let digitP = 
+# digitP :: Parser String
+# digitP : one digit 0-9 (no spaces skipped).
+#   digitP  on "7x"  =>  ok "7", rest "x"
+#   digitP  on "x7"  =>  fail 1:1 expected digit
+let digitP =
     satisfyP "digit" isDigitChar;
 
+# isIdentStart :: String -> Bool
 let isIdentStart c =
   isLetterChar c || (c == "_");
 
@@ -654,7 +659,7 @@ let stringP =
       }));
 
 # betweenP :: Parser a -> Parser b -> Parser c -> Parser b
-let betweenP startP valP endP = 
+let betweenP startP valP endP =
     do (bindP) {
         startP;
         let! vals = valP;
@@ -1066,15 +1071,14 @@ let parse src =
   };
 
 # parseExpr :: String -> Result Expr ParseError   (a lone expression; for tests)
+#   The whole string must be ONE expression (no ";", nothing after):
+#     parseExpr "1 + 2 * 3"  =>  Ok (+ 1 (* 2 3))
+#     parseExpr "1 + 2;"     =>  Err 1:6: expected end of input
 let parseExpr src =
   match runP (wsP `thenP` (exprP `skipAfter` eofP)) (makeInput src) {
     POk e _ _ => Ok e;
     PFail e => Err e;
   };
-
-#   The whole string must be ONE expression (no ";", nothing after):
-#     parseExpr "1 + 2 * 3"  =>  Ok (+ 1 (* 2 3))
-#     parseExpr "1 + 2;"     =>  Err 1:6: expected end of input
 
 # =====================================================================
 # Part 9: Parser debugger and printers (testing helpers, not the parser)
@@ -1112,8 +1116,10 @@ letrec printAll lines =
   };
 
 # paren / rawBinOp: small helpers for showTypeAST and showAST below
+# paren :: String -> String         "x"  =>  "(x)"
 let paren s = str_join ["(", s, ")"];
 
+# rawBinOp :: BinOp -> String       OpAdd  =>  "OpAdd"   (constructor name, not "+")
 let rawBinOp op =
   match op {
     OpAdd => "OpAdd"; OpSub => "OpSub"; OpMul => "OpMul"; OpDiv => "OpDiv";
@@ -1139,6 +1145,7 @@ letrec showTypeAST t =
     TyRecord fs => str_join ["TyRecord [", joinWith ", " (listMap field fs), "]"];
   };
 
+# showTypeArg :: TypeExpr -> String
 # showTypeArg: showTypeAST, bracketed only when the type has parts inside it
 let showTypeArg t =
   match t {
@@ -1183,5 +1190,3 @@ letrec showAST e =
 #     debugParse (showList showStr) (manyP (charP "a")) "aab",
 #     debugParse showStmt stmtP "x = 1 +;"
 #   ];
-  
-
