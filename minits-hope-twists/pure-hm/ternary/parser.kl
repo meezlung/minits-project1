@@ -495,6 +495,7 @@ let identifierP =
 # string_to_float requires finite decimal text. In KLang's binary64 Float,
 # the first positive integer that rounds to infinity is 2^1024 - 2^970.
 # This cutoff is integral, so the significant whole digits decide overflow.
+# floatOverflowBoundary :: String
 let floatOverflowBoundary =
   str_join [
     "179769313486231580793728971405303415079934132710037826936173778980444968292764",
@@ -503,12 +504,14 @@ let floatOverflowBoundary =
     "860834936475292719074168444365510704342711559699508093042880177904174497792"
   ];
 
+# dropLeadingZeros :: [String] -> [String]
 letrec dropLeadingZeros digits =
   match digits {
     [] => [];
     d :: rest => if d == "0" then dropLeadingZeros rest else digits;
   };
 
+# finiteDecimalWhole :: [String] -> Bool
 let finiteDecimalWhole whole =
   let significant = str_join (dropLeadingZeros whole) in
   if str_len significant < str_len floatOverflowBoundary then true

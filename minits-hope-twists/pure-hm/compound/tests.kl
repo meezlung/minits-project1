@@ -12,6 +12,7 @@ type Test
 # =====================================================================
 
 # Build long literal fixtures without relying on the MiniTS number parser.
+# repeatText :: Int -> String -> String
 let repeatText count text =
   letrec go remaining acc =
     if remaining <= 0 then str_join acc else go (remaining - 1) (text :: acc)
