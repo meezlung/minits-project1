@@ -119,7 +119,7 @@ Each recipe lists **file:line → what to do**, then the code, then tests. The c
 5. `eval.kl:263`, in `delta2`, after the `OpDiv` line. This uses JS semantics, so the result takes the sign of the dividend: `-7 % 3 = -1`.
    ```
        OpMod =>
-         numbers what a b (fn x y =>
+         numbers errMsg a b (fn x y =>
            if y == 0.0 then Err DivisionByZero
            else Ok (VNum (x -. (y *. int_to_float (float_to_int (x /. y))))));
    ```
@@ -258,10 +258,11 @@ This one changes the type environment, so it is the largest twist.
    - `:85` `scopeLookup`: return only the type. Add `isConstVar env name`, which finds the **innermost** binding and returns its flag.
    - `:414` `EAssign`: after `Some t =>`, insert `if isConstVar env x then Err (AssignToConst x) else`.
    - Add an `SConst` case to `checkStmt`, a copy of `SLet` that calls `bindConst`.
+   - `:667`, in `debugCheck` (Part 6): bindings now hold a pair, so change `Pair n t =>` to `Pair n (Pair t _) =>`. Without this, checker.kl does not compile (`expected Pair Type Bool, found Type`).
 4. `eval.kl`, `execStmt`: `SConst x ann init => execStmt (SLet x ann init) env store;`. At runtime a const behaves exactly like a let.
 5. `tests.kl:210`: add `AssignToConst _ => "AssignToConst";` to `typeErrorKind`.
 
-Copy the exact code from `../minits-hope-twists/pure-hm/const/checker.kl` lines 38–94.
+Copy the exact code from `../minits-hope-twists/pure-hm/const/checker.kl` lines 53–124 (`AssignToConst` through `isConstVar`).
 
 ### F. `for (init; cond; update) { body }` — `forloop/` (sugar)
 
@@ -343,18 +344,18 @@ The body runs once, then the loop behaves like `while`.
 1. `checker.kl:344–347`: in each of the four lines change `if bothNumbers` to `if bothNumbers || bothStrings`.
 2. `eval.kl:249`, above `delta2`:
    ```
-   let ordering what a b numTest cmpTest =
+   let ordering errMsg a b numTest cmpTest =
      match a {
-       VStr x => (match b { VStr y => Ok (VBool (cmpTest (str_compare x y))); _ => invalidOp what; });
-       _ => numbers what a b (fn x y => Ok (VBool (numTest x y)));
+       VStr x => (match b { VStr y => Ok (VBool (cmpTest (str_compare x y))); _ => invalidOp errMsg; });
+       _ => numbers errMsg a b (fn x y => Ok (VBool (numTest x y)));
      };
    ```
 3. `eval.kl:264–267`: replace the four comparison lines:
    ```
-       OpLt => ordering what a b (fn x y => x <. y) (fn c => c < 0);
-       OpLe => ordering what a b (fn x y => x <=. y) (fn c => c <= 0);
-       OpGt => ordering what a b (fn x y => x >. y) (fn c => c > 0);
-       OpGe => ordering what a b (fn x y => x >=. y) (fn c => c >= 0);
+       OpLt => ordering errMsg a b (fn x y => x <. y) (fn c => c < 0);
+       OpLe => ordering errMsg a b (fn x y => x <=. y) (fn c => c <= 0);
+       OpGt => ordering errMsg a b (fn x y => x >. y) (fn c => c > 0);
+       OpGe => ordering errMsg a b (fn x y => x >=. y) (fn c => c >= 0);
    ```
 4. `tests.kl:595`: **delete** the old test `"T-Compare rejects strings"`.
 

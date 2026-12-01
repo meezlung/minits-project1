@@ -74,3 +74,21 @@ let showGlobals execution =
             })
           (listReverse (globalScope env)));
   };
+
+# =====================================================================
+# Debug helpers (testing only)
+#   Usage:  let main = printAll [debugRun "<program>", ...];
+# =====================================================================
+
+# debugRun :: String -> String     parse + check + run, then show the globals
+#     debugRun "let x = 1; x = x + 2;"   =>  ok   x = 3
+#     debugRun "let x = 1 / 0;"          =>  Runtime error: division by zero
+let debugRun src =
+  match run src {
+    Err e => showError e;
+    Ok execution =>
+      match showGlobals execution {
+        "" => "ok";
+        gs => str_concat "ok   " gs;
+      };
+  };

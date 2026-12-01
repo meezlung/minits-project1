@@ -1167,6 +1167,7 @@ let rawBinOp op =
     OpAdd => "OpAdd"; OpSub => "OpSub"; OpMul => "OpMul"; OpDiv => "OpDiv";
     OpLt => "OpLt"; OpLe => "OpLe"; OpGt => "OpGt"; OpGe => "OpGe";
     OpEq => "OpEq"; OpNeq => "OpNeq"; OpAnd => "OpAnd"; OpOr => "OpOr";
+    _ => binOpText op;      # an operator added later (a twist) prints as its symbol
   };
 
 # showTypeAST :: TypeExpr -> String   e.g. TyFun [Pair "x" TyNumber] TyString
@@ -1185,6 +1186,7 @@ letrec showTypeAST t =
     TyNull => "TyNull";
     TyFun ps r => str_join ["TyFun [", joinWith ", " (listMap field ps), "] ", arg r];
     TyRecord fs => str_join ["TyRecord [", joinWith ", " (listMap field fs), "]"];
+    _ => showTypeExpr t;    # a type added later (a twist) prints in MiniTS syntax
   };
 
 # showTypeArg :: TypeExpr -> String
@@ -1198,6 +1200,8 @@ let showTypeArg t =
   };
 
 # showAST :: Expr -> String   the AST with its real constructor names
+#   Forms added later by a twist fall back to showExpr (and operators to
+#   binOpText), so a twist never has to edit these debug printers.
 #     debugParse showAST  exprP "x + 1"  =>  ok EBinary OpAdd (EVar "x") (ENum 1.0)   rest ""
 #     debugParse showExpr exprP "x + 1"  =>  ok (+ x 1)   rest ""
 letrec showAST e =
@@ -1208,7 +1212,7 @@ letrec showAST e =
     ENull => "ENull";
     EVar x => str_join ["EVar \"", x, "\""];
     EAssign x v => str_join ["EAssign \"", x, "\" ", paren (showAST v)];
-    EUnary op a => str_join ["EUnary ", (match op { OpNeg => "OpNeg"; OpNot => "OpNot"; }), " ", paren (showAST a)];
+    EUnary op a => str_join ["EUnary ", (match op { OpNeg => "OpNeg"; OpNot => "OpNot"; _ => unOpText op; }), " ", paren (showAST a)];
     EBinary op a b => str_join ["EBinary ", rawBinOp op, " ", paren (showAST a), " ", paren (showAST b)];
     EFun ps r body =>
       str_join ["EFun [",
@@ -1217,6 +1221,7 @@ letrec showAST e =
     ECall f args => str_join ["ECall ", paren (showAST f), " [", joinWith ", " (listMap showAST args), "]"];
     EField t name => str_join ["EField ", paren (showAST t), " \"", name, "\""];
     ERecord fs => str_join ["ERecord [", joinWith ", " (listMap (fn f => match f { Pair n v => str_join ["Pair \"", n, "\" ", paren (showAST v)]; }) fs), "]"];
+    _ => showExpr e;        # an expression form added later (a twist) prints as an s-expression
   };
 
 # Try every printer: uncomment, then run parser.kl on its own.

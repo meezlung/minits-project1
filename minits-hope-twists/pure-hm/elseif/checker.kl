@@ -9,10 +9,19 @@
 #       Ok lt => ...                   <- it has type lt; go on to premise 2
 #   The long "match ... Err err => Err err; Ok x => ..." staircases are just
 #   "check this, then this, then this, stopping at the first error".
+#
+# PARTS
+#   Part 1  Type, TypeError, TypeEnv (scopes: pushScope, bindLocal, lookupType)
+#   Part 2  typeEq (when two types are equal), showType, showTypeError
+#   Part 3  resolveType: an annotation as written (TypeExpr) -> a checked Type
+#   Part 4  checkExpr: one case per expression rule (T-Var ... T-Record);
+#           binaryResultType holds every binary operator's rule
+#   Part 5  checkStmt / checkStmts / checkProgram: T-Let ... T-Program
+#   Part 6  debugCheck / debugType (testing helpers, not the checker)
 include "parser.kl";
 
 # =====================================================================
-# Types, type errors, and environments
+# Part 1: Types, type errors, and environments
 # =====================================================================
 
 # Semantic types:  number | boolean | string | null | (t1..tn) -> t | {f1: t1 ...}
@@ -72,6 +81,7 @@ let bindLocal env name t =
   };
 
 # scopeLookup :: String -> [Pair String Type] -> Option Type
+# Search for the type bound to an identifier in one scope
 letrec scopeLookup name scope =
   match scope {
     [] => None;
@@ -110,7 +120,7 @@ let declaredLocally env name =
   };
 
 # =====================================================================
-# Type equality and display
+# Part 2: Type equality and display
 # =====================================================================
 
 # fieldTypeOf :: String -> [Pair String Type] -> Option Type
@@ -223,7 +233,7 @@ let showTypeError e =
   };
 
 # =====================================================================
-# Well-formed annotations: TypeExpr -> Type
+# Part 3: Well-formed annotations: TypeExpr -> Type
 #   Rejects duplicate record field names and duplicate parameter names in
 #   function-type syntax. Parameter names are then dropped.
 # =====================================================================
@@ -306,7 +316,7 @@ letrec resolveTypeList tes =
   };
 
 # =====================================================================
-# Expressions:  checkExpr : Expr -> TypeEnv -> Result Type TypeError
+# Part 4: Expressions:  checkExpr : Expr -> TypeEnv -> Result Type TypeError
 # =====================================================================
 
 # binaryResultType :: BinOp -> Type -> Type -> Result Type TypeError
@@ -506,7 +516,7 @@ letrec checkExpr e env =
   };
 
 # =====================================================================
-# Statements:  checkStmt : Stmt -> TypeEnv -> Result TypeEnv TypeError
+# Part 5: Statements:  checkStmt : Stmt -> TypeEnv -> Result TypeEnv TypeError
 # =====================================================================
 
 # expectBoolean :: Expr -> TypeEnv -> Result Unit TypeError   (conditions)
@@ -619,3 +629,58 @@ let checkProgram prog =
     Err err => Err err;
     Ok _ => Ok unit;
   };
+
+# =====================================================================
+# Part 6: Debug helpers (testing only, not the checker)
+#   Usage:  let main = printAll [debugCheck "<program>", debugType "<expr>", ...];
+# =====================================================================
+
+# debugType :: String -> String     type of ONE expression, in an empty env
+#     debugType "(a: number): number => a * 2"  =>  (p1: number) => number
+#     debugType "1 + \"a\""                     =>  type error: operator + cannot be applied to number and string
+let debugType src =
+  match parseExpr src {
+    Err e => str_concat "parse error: " (showParseError e);
+    Ok e =>
+      match checkExpr e emptyTypeEnv {
+        Err err => str_concat "type error: " (showTypeError err);
+        Ok t => showType t;
+      };
+  };
+
+# debugCheck :: String -> String    check a whole program, show every global's type
+#     debugCheck "let x = 1; let s = \"a\";"   =>  ok   x: number, s: string
+#     debugCheck "let x: number = true;"       =>  type error: 'x' is annotated number but its initializer has type boolean
+let debugCheck src =
+  match parse src {
+    Err e => str_concat "parse error: " (showParseError e);
+    Ok prog =>
+      match checkProgramEnv prog {
+        Err err => str_concat "type error: " (showTypeError err);
+        Ok (TypeEnv scopes) =>
+          match listReverse scopes {
+            [] => "ok";
+            [] :: _ => "ok";
+            globals :: _ =>
+              str_concat "ok   "
+                (joinWith ", "
+                  (listMap (fn b => match b { Pair n t => str_join [n, ": ", showType t]; })
+                           (listReverse globals)));
+          };
+      };
+  };
+
+# Try every helper: uncomment, then run checker.kl on its own.
+#   (printAll is in util.kl.)
+# let main =
+#   printAll [
+#     debugType "(a: number): number => a * 2",
+#     debugType "{ a: 1, b: \"s\" }",
+#     debugType "1 + \"a\"",
+#     debugType "x",
+#     debugCheck "let x = 1; let s = \"a\";",
+#     debugCheck "let f = (n: number): number => n; let r = { a: f };",
+#     debugCheck "let x: number = true;",
+#     debugCheck "y = 1;",
+#     debugCheck "let x = ;"
+#   ];

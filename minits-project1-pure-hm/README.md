@@ -19,7 +19,13 @@ PASS  1c counter closure: counter = 2, a = 1, b = 2
 256 passed, 0 failed, 256 total
 ```
 
-Any failing test prints as `FAIL  <label>`.
+A failing test prints `FAIL  <label>` followed by what it expected and what it got:
+
+```
+FAIL  1c student fields: name = "Alice", nextYear = 2027
+      expected: nextYear = 2099
+      got:      nextYear = 2027
+```
 
 ## Files
 
